@@ -15,7 +15,7 @@ import rehypeStringify from "rehype-stringify";
 import { remarkExtractFrontmatter } from "./frontmatter.js";
 import { remarkFigures, remarkMarkdownFigures } from "./directives/figure.js";
 import { remarkTriggers } from "./directives/trigger.js";
-import { rehypeResolveRefs } from "./resolve-refs.js";
+import { rehypeResolveRefs, remarkCollectFootnoteDefs } from "./resolve-refs.js";
 
 // Escape the colon in cross-reference tokens (`@fig:slug`) so remark-directive
 // does not parse `:slug` as a text directive. A backslash-escaped colon is
@@ -67,7 +67,9 @@ function replaceOutsideInlineCode(line) {
 //
 // Returns { html, data } where `html` is the serialized <article> body (without
 // the frontmatter header, which each target builds from `data.frontmatter`) and
-// `data` carries { frontmatter, islands, triggers, citedKeys, figuresBySlug }.
+// `data` carries { frontmatter, islands, triggers, refsOrder, figuresBySlug }.
+// `refsOrder` is the combined citation+footnote list in numbering order, each
+// entry { kind: "cite"|"note", id }.
 export async function parseDocument({ markdown, bib = {}, warnings = [] }) {
   const processor = unified()
     .use(remarkParse)
@@ -79,6 +81,7 @@ export async function parseDocument({ markdown, bib = {}, warnings = [] }) {
     .use(remarkFigures)
     .use(remarkMarkdownFigures)
     .use(remarkTriggers)
+    .use(remarkCollectFootnoteDefs)
     .use(remarkRehype, { allowDangerousHtml: true })
     .use(rehypeSlug)
     .use(rehypeKatex)

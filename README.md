@@ -6,6 +6,17 @@ interactive scientific document. One Markdown file — with YAML frontmatter,
 `:::figure{…}` interactive-figure directives — is parsed once to a shared tree
 and rendered per target.
 
+## Citations and footnotes
+
+Citations (`[@key]`, resolved against the sidecar BibTeX file) and footnotes
+(`[^label]`, with the note body written as `[^label]: …` anywhere in the file,
+conventionally at the bottom) share **one numbered list**. Markers are numbered
+by first appearance in document order, so citations and footnotes interleave, and
+the appended section is titled "References", "Footnotes", or "References &
+Footnotes" to match what it contains. Footnote bodies may themselves contain
+citations. A footnote reference with no definition — or a definition no marker
+points to — is left out and reported as a build warning.
+
 There are a number of **targets**:
 
 * `static` produces a stand-alone HTML site suitable for GitHub Pages etc

@@ -20,7 +20,7 @@ This is a minimal example document for the `gazette` CLI. It exercises every par
 of the pipeline in miniature: frontmatter, prose with inline marks, inline and
 display math, an interactive figure rendered as an island over a static fallback,
 a static image figure, a prose control that drives the island, one bibliographic
-citation, and an auto-generated reference list. The [element reference](#element-reference)
+citation, interleaved footnotes, and an auto-generated reference list. The [element reference](#element-reference)
 below additionally shows every block the theme styles.
 
 ## Introduction
@@ -28,7 +28,7 @@ below additionally shows every block the theme styles.
 Gazette parses one Markdown source to a shared tree and renders it per target.
 Content is authored semantically — math as `$…$`, citations as `[@key]`, figure
 cross-references as `[@fig:slug]`, and figures as `:::figure{…}` directives — so
-the same source can serve a static page, an embeddable build, and a print PDF.
+the same source can serve a static page, an embeddable build, and a print PDF.[^semantic]
 
 Inline math such as $f_i = \log(1 + s_i)$ sits in the run of text, while display
 math is set on its own line:
@@ -36,7 +36,11 @@ math is set on its own line:
 $$x_i(t) = \frac{p_i \, e^{f_i t}}{\sum_j p_j \, e^{f_j t}}.$$
 
 The tooling behind this example builds on the Nextstrain project
-[@hadfield2018nextstrain].
+[@hadfield2018nextstrain].[^nextstrain] Footnotes like those share a single
+numbered list with citations — markers are assigned in document order, so the two
+footnotes here fall either side of the citation (1, then 2, then 3) — and the
+list's heading adapts to what it holds ("References", "Footnotes", or
+"References & Footnotes").
 
 ## Results
 
@@ -171,3 +175,9 @@ A thematic break draws a single hairline rule:
 
 Thanks to the authors of the `unified`, `remark`, and `rehype` ecosystems, and to
 Observable Plot and D3, on which the figure island is built.
+
+[^semantic]: Authoring semantically keeps one source renderable to every target;
+the target-specific markup it replaces is exactly what gazette exists to avoid.
+
+[^nextstrain]: Specifically the clade-frequency and fitness tooling — the same
+growth model drives the interactive figure above. See [@hadfield2018nextstrain].

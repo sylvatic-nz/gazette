@@ -104,9 +104,12 @@ export async function buildCommand(input, cli) {
 
   // Report.
   const nFigs = (ir.data.islands || []).length;
-  const nRefs = (ir.data.citedKeys || []).length;
+  const order = ir.data.refsOrder || [];
+  const nRefs = order.filter((e) => e.kind === "cite").length;
+  const nNotes = order.filter((e) => e.kind === "note").length;
   const nTrig = (ir.data.triggers || []).length;
-  console.log(`gazette: built ${path.basename(config.entry)} — ${nFigs} figure(s), ${nTrig} trigger(s), ${nRefs} reference(s)`);
+  const noteStr = nNotes ? `, ${nNotes} footnote(s)` : "";
+  console.log(`gazette: built ${path.basename(config.entry)} — ${nFigs} figure(s), ${nTrig} trigger(s), ${nRefs} reference(s)${noteStr}`);
   for (const [target, outPath] of built) {
     console.log(`  ${target} -> ${path.relative(process.cwd(), outPath)}`);
   }
