@@ -3,10 +3,13 @@
 // GFM footnotes into a single numbered list:
 //
 //   [@fig:slug]            -> <a href="#fig-slug">Figure N</a>   (cross-reference)
-//   [@key]  [@k1; @k2]     -> [<a href="#ref-k1">N</a>, …]       (citation)
-//   [^label] (+ a bottom-  -> [<a href="#ref-fn-label">N</a>]    (footnote)
+//   [@key]  [@k1; @k2]     -> <sup><a href="#ref-k1">N</a>,…</sup>  (citation)
+//   [^label] (+ a bottom-  -> <sup><a href="#ref-fn-label">N</a></sup> (footnote)
 //     of-file definition
 //     `[^label]: text`)
+//
+// Citation and footnote markers render as a bracketless superscript number (not
+// "[N]"); multiple citations in one group share a single <sup>.
 //
 // Citations and footnotes share ONE numbering counter, assigned by first
 // appearance in document order, so the two interleave. The combined list is
@@ -204,13 +207,12 @@ export function rehypeResolveRefs(options = {}) {
           warnings.push(`citation key(s) not found in bibliography: ${missing.join(", ")}`);
           return null;
         }
-        const out = [txt("[")];
+        const links = [];
         keys.forEach((k, i) => {
-          if (i > 0) out.push(txt(", "));
-          out.push(el("a", { href: `#ref-${k}` }, [txt(String(assign("cite", k)))]));
+          if (i > 0) links.push(txt(","));
+          links.push(el("a", { href: `#ref-${k}` }, [txt(String(assign("cite", k)))]));
         });
-        out.push(txt("]"));
-        return out;
+        return [el("sup", { className: ["gazette-ref-mark"] }, links)];
       }
 
       return null;
@@ -233,11 +235,16 @@ export function rehypeResolveRefs(options = {}) {
       return nodes;
     }
 
-    // Render a footnote marker identically to a citation marker ("[N]" linking
-    // into the combined list), assigning its number from the shared counter.
+    // Render a footnote marker identically to a citation marker (a bracketless
+    // superscript number linking into the combined list), assigning its number
+    // from the shared counter.
     function noteMarker(label) {
       const n = assign("note", label);
-      return [txt("["), el("a", { href: `#ref-fn-${label}` }, [txt(String(n))]), txt("]")];
+      return [
+        el("sup", { className: ["gazette-ref-mark"] }, [
+          el("a", { href: `#ref-fn-${label}` }, [txt(String(n))]),
+        ]),
+      ];
     }
 
     function walk(node, skip) {

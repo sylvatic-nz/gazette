@@ -36,7 +36,7 @@ math is set on its own line:
 $$x_i(t) = \frac{p_i \, e^{f_i t}}{\sum_j p_j \, e^{f_j t}}.$$
 
 The tooling behind this example builds on the Nextstrain project
-[@hadfield2018nextstrain].[^nextstrain] Footnotes like those share a single
+[@hadfield2018nextstrain] [^nextstrain] Footnotes like those share a single
 numbered list with citations — markers are assigned in document order, so the two
 footnotes here fall either side of the citation (1, then 2, then 3) — and the
 list's heading adapts to what it holds ("References", "Footnotes", or
@@ -124,6 +124,15 @@ run can combine them: a ***bold italic*** phrase, a `code`-tagged
 
 > Chrome is paper and ink; color belongs to the data.
 > Blockquotes are set in muted italic with a hairline rule down the side.
+
+A GitHub-style alert is written as a blockquote whose first line is a bare
+`[!NOTE]` marker. The marker is not rendered; it selects a `gazette-note` callout
+`<div>` (not a `<blockquote>`) that the theme styles separately:
+
+> [!NOTE]
+> Highlights information that readers should take into account, even when
+> skimming. The marker line above is stripped, and this box carries the
+> `gazette-note gazette-note--note` classes.
 
 ## Lists
 

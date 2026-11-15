@@ -171,16 +171,16 @@ p {
 }
 
 a {
-  color: var(--ink);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  text-decoration-thickness: 1px;
-  text-decoration-color: var(--ink-muted);
+  color: var(--ink-link);
+  text-decoration: none;
+  font-weight: 500;
 }
 
 a:hover {
   text-decoration-thickness: 2px;
-  text-decoration-color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-decoration-color: var(--ink-link);
 }
 
 strong,
@@ -198,7 +198,7 @@ b {
   background: var(--trigger-bg);
   color: inherit;
   font: inherit;
-  padding: 0.05em 0.35em;
+  margin: 0.05em 0.35em;
   border-radius: 0.25em;
   cursor: pointer;
 }
@@ -236,6 +236,27 @@ hr {
   margin: 2.5rem 0;
 }
 
+/* GitHub-style alert/callout: `> [!NOTE]` → <div class="gazette-note
+   gazette-note--note">. Monochrome by default (chrome is paper and ink); use the
+   per-type modifier classes (--note, --tip, --important, --warning, --caution)
+   to tint individual kinds. */
+.gazette-note {
+  margin: 1.25rem 0;
+  padding: 0.8rem 1.1rem;
+  border: 1px solid var(--line);
+  border: 3px solid var(--line-note);
+  border-radius: 3px;
+  font-weight: 500;
+}
+
+.gazette-note > :first-child {
+  margin-top: 0;
+}
+
+.gazette-note > :last-child {
+  margin-bottom: 0;
+}
+
 /* ---------- Code ---------- */
 code {
   font-family: var(--mono);
@@ -247,9 +268,9 @@ code {
 
 pre {
   font-family: var(--mono);
-  font-size: 0.85rem;
+  font-size: 0.9rem;
   background: var(--wash);
-  line-height: 1.5;
+  line-height: 1.8;
   overflow-x: auto;
   padding: 1rem 1rem;
 }
@@ -337,6 +358,17 @@ figcaption {
 
 figcaption strong {
   color: var(--ink-fill);
+}
+
+/* Inline citation / footnote marker: a bracketless superscript number linking
+   into the combined list below. `line-height: 0` keeps the superscript from
+   padding out the line it sits on. */
+.gazette-ref-mark {
+  line-height: 0;
+}
+
+.gazette-ref-mark a {
+  font-weight: 500;
 }
 
 /* ---------- References ---------- */

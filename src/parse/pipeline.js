@@ -15,6 +15,7 @@ import rehypeStringify from "rehype-stringify";
 import { remarkExtractFrontmatter } from "./frontmatter.js";
 import { remarkFigures, remarkMarkdownFigures } from "./directives/figure.js";
 import { remarkTriggers } from "./directives/trigger.js";
+import { remarkAlerts } from "./alert.js";
 import { rehypeResolveRefs, remarkCollectFootnoteDefs } from "./resolve-refs.js";
 
 // Escape the colon in cross-reference tokens (`@fig:slug`) so remark-directive
@@ -81,6 +82,7 @@ export async function parseDocument({ markdown, bib = {}, warnings = [] }) {
     .use(remarkFigures)
     .use(remarkMarkdownFigures)
     .use(remarkTriggers)
+    .use(remarkAlerts)
     .use(remarkCollectFootnoteDefs)
     .use(remarkRehype, { allowDangerousHtml: true })
     .use(rehypeSlug)
