@@ -97,6 +97,29 @@ image: orange.png        # → figures/orange.png
 A single solid-orange rectangle.
 :::
 
+## Examples of initial opts and trigger params
+
+[@fig:inspect] simply pretty-prints its inputs. On load it shows the
+`opts:` block below as parsed JSON; each trigger then replaces that with the
+argument it carries. 
+
+* :trigger[a plain string]{target=fig:inspect update=hello}
+* :trigger[an object]{target=fig:inspect update="{mode: demo, count: 2}"}
+* :trigger[complex quoting object]{target=fig:inspect update='{"filters":{"country":["France","Germany","Kenya","Nigeria","Uganda"]}}'}
+
+
+:::figure{#fig:inspect}
+```yaml gazette
+component: inspect.js
+opts:
+  mode: inline           # the host also injects a `width`
+  label: demo
+```
+**An inputs inspector.**
+Prints the initial `opts`, then whatever each `:trigger` passes through the
+update channel.
+:::
+
 # Element reference
 
 This appendix exercises the full set of blocks the theme styles. It opens on a
