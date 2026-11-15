@@ -14,6 +14,7 @@ import os from "node:os";
 import path from "node:path";
 import { VENDOR } from "../config.js";
 import { copyStaticAssets } from "../assets/copy.js";
+import { fallbackCacheFile, stageFigureFallbacks } from "../assets/figure-cache.js";
 import { renderStaticArticle } from "./target-static.js";
 import { withBrowser, printPdf } from "./headless.js";
 
@@ -44,8 +45,7 @@ ${article}
 function assertFallbacks(config, ir) {
   const missing = [];
   for (const island of ir.data.islands || []) {
-    const file = path.join(config.figuresDir, `${island.slug}.png`);
-    if (!fs.existsSync(file)) missing.push(island.slug);
+    if (!fs.existsSync(fallbackCacheFile(config, island.slug))) missing.push(island.slug);
   }
   if (missing.length) {
     throw new Error(
@@ -71,6 +71,10 @@ export async function buildPdf(config, ir) {
   const tmp = await fs.promises.mkdtemp(path.join(os.tmpdir(), "gazette-pdf-"));
   try {
     await copyStaticAssets({ outDir: tmp, figuresDir: config.figuresDir, themeDir: config.themeDir });
+    // Stage the cached fallback PNGs the no-JS <img src="figures/<slug>.png">
+    // references (asserted present above). Uses the real `ir` — `noJsData` has
+    // islands stripped.
+    await stageFigureFallbacks(config, ir, tmp);
     await fs.promises.copyFile(VENDOR.printCss, path.join(tmp, "print.css"));
     await fs.promises.writeFile(path.join(tmp, "index.html"), pdfPage({ title, article }));
 

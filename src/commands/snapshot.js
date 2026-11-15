@@ -1,9 +1,10 @@
 // `gazette snapshot <input> [--only fig:slug]` — regenerate the raster fallback
 // PNGs for the document's interactive figures by rendering each component in
-// headless Chrome and screenshotting it into the source `figures/` tree.
+// headless Chrome and screenshotting into the cache at
+// `<root>/.gazette-cache/figures/<slug>.png`.
 //
-// Run this when a figure's component or data changes; the resulting PNGs are
-// committed and reused by every target (no-JS static, `pdf` print).
+// Run this when a figure's component or data changes; each target copies the
+// cached PNGs into its output at build time (no-JS static, `pdf` print).
 import path from "node:path";
 import { loadConfig } from "../config.js";
 import { buildIR } from "./build.js";

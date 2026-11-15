@@ -57,6 +57,10 @@ export function loadConfig(input, cli = {}) {
     pdfName,
     themeDir,
     target,
+    // Set by `gazette dev`: relaxes build-time assertions that don't make sense
+    // for a live-reload loop (e.g. a `pdf-download` link whose PDF isn't built
+    // yet — the link is allowed to 404 until a `pdf` build runs).
+    dev: cli.dev === true,
     // --no-fallback-hide sets cli.fallbackHide === false (commander negation).
     hideFallback: cli.fallbackHide !== false,
     // Raster fallback snapshots (`gazette snapshot` / `build --snapshot`): the

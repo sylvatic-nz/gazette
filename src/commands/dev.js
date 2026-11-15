@@ -24,7 +24,7 @@ export async function devCommand(input, cli) {
 
   async function rebuild() {
     try {
-      await buildCommand(input, { ...cli, target: "static" });
+      await buildCommand(input, { ...cli, target: "static", dev: true });
       // Inject the live-reload client into the served page.
       const indexPath = path.join(outDir, "index.html");
       let html = fs.readFileSync(indexPath, "utf8");

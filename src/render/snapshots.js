@@ -1,11 +1,12 @@
 // Raster fallback snapshots: run each interactive figure's component in real
-// headless Chrome and screenshot it to `figures/<slug>.png` in the SOURCE tree.
+// headless Chrome and screenshot it to the on-disk cache at
+// `<root>/.gazette-cache/figures/<slug>.png` (see src/assets/figure-cache.js).
 //
 // This is the faithful replacement for the hand-supplied placeholder PNGs. A
 // real browser (not a jsdom/linkedom SVG shim) is used on purpose: components
-// may draw to <canvas> / WebGL, which only a real engine renders. The PNGs are
-// committed artifacts, so every target — the no-JS static page and the `pdf`
-// print — references the same real image.
+// may draw to <canvas> / WebGL, which only a real engine renders. The cached
+// PNGs are copied into each target's output figures/ dir at build time, so the
+// no-JS static page and the `pdf` print reference the same real image.
 //
 // Each figure is rendered in ISOLATION in a minimal harness page at a fixed
 // width (config.snapshot.width), so the output is deterministic and independent
@@ -17,6 +18,7 @@ import os from "node:os";
 import path from "node:path";
 import { copyStaticAssets } from "../assets/copy.js";
 import { stageRemoteData } from "../assets/remote-data.js";
+import { figuresCacheDir, fallbackCacheFile } from "../assets/figure-cache.js";
 import { withBrowser, serveDir, snapshotElement } from "./headless.js";
 
 // Build the per-island harness HTML. Mirrors the static target's inline
@@ -85,6 +87,8 @@ export async function generateSnapshots(config, ir, { only } = {}) {
   // Lay out a temp dir the way the static output looks (theme CSS, fonts, the
   // figures tree), then drop one harness page per island beside it and serve it.
   const tmp = await fs.promises.mkdtemp(path.join(os.tmpdir(), "gazette-snap-"));
+  const cacheDir = figuresCacheDir(config);
+  await fs.promises.mkdir(cacheDir, { recursive: true });
   const written = [];
   try {
     await copyStaticAssets({ outDir: tmp, figuresDir: config.figuresDir, themeDir: config.themeDir });
@@ -104,7 +108,7 @@ export async function generateSnapshots(config, ir, { only } = {}) {
           try {
             const url = `${server.origin}/__snap-${island.mountId}.html`;
             const png = await snapshotElement(page, url, "#snap", { width, deviceScaleFactor: scale });
-            const file = path.join(config.figuresDir, `${island.slug}.png`);
+            const file = fallbackCacheFile(config, island.slug);
             await fs.promises.writeFile(file, png);
             written.push({ slug: island.slug, file });
           } finally {

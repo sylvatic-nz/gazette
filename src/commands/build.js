@@ -39,31 +39,36 @@ function pdfSource(config) {
   return path.join(config.outBase, config.pdfName);
 }
 
-// When frontmatter sets `pdf-download: true`, the `static` build surfaces
-// a Download PDF link and ships the file alongside the page. The PDF must already
+// When frontmatter sets `pdf-download: true`, the `static` build surfaces a
+// Download PDF link and ships the file alongside the page. The PDF must already
 // exist (build it with `--target pdf`/`all`); we assert rather than regenerate,
-// and don't check whether it is up to date. Returns true when the link/copy
-// apply, false when the document didn't opt in.
-function requirePdfDownload(config, ir) {
-  if (!ir.data.frontmatter || ir.data.frontmatter["pdf-download"] !== true) return false;
-  const src = pdfSource(config);
-  if (!fs.existsSync(src)) {
-    throw new Error(
-      `pdf-download: true, but the PDF does not exist at ${path.relative(process.cwd(), src)}.\n` +
-        `  Build it first:  gazette build ${path.relative(process.cwd(), config.entry)} --target pdf`
-    );
+// and don't check whether it is up to date. Returns { link, copy }: `link` adds
+// the Download PDF anchor, `copy` ships the file beside the page.
+//
+// In `dev` the assertion is relaxed — the link is still rendered but is allowed
+// to 404 until a `pdf` build produces the file, so the live-reload loop isn't
+// blocked by a missing artifact.
+function pdfDownloadPlan(config, ir) {
+  if (!ir.data.frontmatter || ir.data.frontmatter["pdf-download"] !== true) {
+    return { link: false, copy: false };
   }
-  return true;
+  const src = pdfSource(config);
+  if (fs.existsSync(src)) return { link: true, copy: true };
+  if (config.dev) return { link: true, copy: false };
+  throw new Error(
+    `pdf-download: true, but the PDF does not exist at ${path.relative(process.cwd(), src)}.\n` +
+      `  Build it first:  gazette build ${path.relative(process.cwd(), config.entry)} --target pdf`
+  );
 }
 
 async function buildStatic(config, ir) {
   const outDir = path.join(config.outBase, "static");
-  const wantPdf = requirePdfDownload(config, ir);
+  const pdf = pdfDownloadPlan(config, ir);
   const article = renderStaticArticle({
     html: ir.html,
     data: ir.data,
     hideFallback: config.hideFallback,
-    pdfHref: wantPdf ? config.pdfName : undefined,
+    pdfHref: pdf.link ? config.pdfName : undefined,
   });
   const template = fs.readFileSync(VENDOR.template, "utf8");
   const title = (ir.data.frontmatter && ir.data.frontmatter.title) || "Untitled";
@@ -75,7 +80,11 @@ async function buildStatic(config, ir) {
   await stageRemoteData(config, ir, outDir, {
     log: (it) => console.log(`gazette: fetched remote dataset ${it.url} -> figures/data/${it.name}`),
   });
-  if (wantPdf) await fs.promises.copyFile(pdfSource(config), path.join(outDir, config.pdfName));
+  // Copy cached raster fallbacks into the output (figures/<slug>.png). Missing
+  // ones are left to 404 — the static page hides the fallback once the island
+  // hydrates, so an un-snapshotted figure still works live.
+  await stageFigureFallbacks(config, ir, outDir);
+  if (pdf.copy) await fs.promises.copyFile(pdfSource(config), path.join(outDir, config.pdfName));
   return outDir;
 }
 
