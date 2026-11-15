@@ -201,6 +201,10 @@ export function rehypeResolveRefs(options = {}) {
 
       // Citation group: every token is a bare @key (no colon)
       if (tokens.every((t) => /^@[^\s:;]+$/.test(t))) {
+        // The document cites at least one source — recorded whether or not the
+        // key resolves, so callers can tell a document that needs a bibliography
+        // from one that doesn't (e.g. to gate the "bibliography not found" warning).
+        file.data.hasCitations = true;
         const keys = tokens.map((t) => t.slice(1));
         const missing = keys.filter((k) => !bib[k]);
         if (missing.length) {

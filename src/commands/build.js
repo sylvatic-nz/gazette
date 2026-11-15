@@ -9,6 +9,7 @@ import { buildPdf } from "../render/target-pdf.js";
 import { generateSnapshots } from "../render/snapshots.js";
 import { copyStaticAssets } from "../assets/copy.js";
 import { stageRemoteData } from "../assets/remote-data.js";
+import { stageFigureFallbacks } from "../assets/figure-cache.js";
 
 function validate(data, warnings) {
   const figIds = new Set((data.islands || []).map((i) => i.figId));
@@ -22,13 +23,14 @@ function validate(data, warnings) {
 // Build the shared IR once, reused by every target.
 export async function buildIR(config, warnings) {
   const markdown = fs.readFileSync(config.entry, "utf8");
-  const bib = fs.existsSync(config.bibPath)
-    ? parseBibtex(fs.readFileSync(config.bibPath, "utf8"))
-    : {};
-  if (!fs.existsSync(config.bibPath)) {
+  const bibExists = fs.existsSync(config.bibPath);
+  const bib = bibExists ? parseBibtex(fs.readFileSync(config.bibPath, "utf8")) : {};
+  const { html, data } = await parseDocument({ markdown, bib, warnings });
+  // Only warn about a missing bibliography when the document actually cites: a
+  // document with no [@key] citations needs no bib file.
+  if (!bibExists && data.hasCitations) {
     warnings.push(`bibliography not found: ${config.bibPath} (citations will be left literal)`);
   }
-  const { html, data } = await parseDocument({ markdown, bib, warnings });
   validate(data, warnings);
   return { html, data };
 }
