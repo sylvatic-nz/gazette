@@ -8,6 +8,7 @@ import { renderStaticArticle } from "../render/target-static.js";
 import { buildPdf } from "../render/target-pdf.js";
 import { generateSnapshots } from "../render/snapshots.js";
 import { copyStaticAssets } from "../assets/copy.js";
+import { stageRemoteData } from "../assets/remote-data.js";
 
 function validate(data, warnings) {
   const figIds = new Set((data.islands || []).map((i) => i.figId));
@@ -71,6 +72,9 @@ async function buildStatic(config, ir) {
   await fs.promises.mkdir(outDir, { recursive: true });
   await fs.promises.writeFile(path.join(outDir, "index.html"), page);
   await copyStaticAssets({ outDir, figuresDir: config.figuresDir, themeDir: config.themeDir });
+  await stageRemoteData(config, ir, outDir, {
+    log: (it) => console.log(`gazette: fetched remote dataset ${it.url} -> figures/data/${it.name}`),
+  });
   if (wantPdf) await fs.promises.copyFile(pdfSource(config), path.join(outDir, config.pdfName));
   return outDir;
 }

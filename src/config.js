@@ -16,6 +16,7 @@ export const VENDOR = {
   fontsDir: path.join(PACKAGE_ROOT, "assets", "fonts"),
   katexDir: path.join(PACKAGE_ROOT, "assets", "katex"),
   runtime: path.join(PACKAGE_ROOT, "runtime", "gazette-runtime.js"),
+  dataLoader: path.join(PACKAGE_ROOT, "runtime", "gazette-data.js"),
   template: path.join(PACKAGE_ROOT, "templates", "page.html"),
 };
 

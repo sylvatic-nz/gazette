@@ -93,12 +93,48 @@ opts:                         # merged after { mode: "inline" }
 - `#fig:slug` (identity) is the only required attribute; `component`, `data`, and
   `opts` live in the YAML block, parsed with js-yaml's `JSON_SCHEMA` (JSON scalar
   typing, so no YAML date/`no`→`false` surprises; lists, numbers, and booleans work).
-- `component` must end in `.js`; data values must end in `.json`.
+- `component` must end in `.js`; local data files must end in `.json` (remote
+  https datasets need no extension — see [**Datasets**](#datasets-data)).
 - `data` is loaded into `{ key: parsedJson }` and passed as `render`'s second
-  argument. Cross-reference it in prose with `[@fig:slug]`.
+  argument (see [**Datasets**](#datasets-data) below). Cross-reference the figure
+  in prose with `[@fig:slug]`.
 - Any `:trigger[label]{target=fig:slug update=…}` in the prose drives this
   figure's `update(arg)`; `update` is inline flow-YAML, so `arg` may be a string,
   number, or object (e.g. `update="{scale: log}"`).
+
+### Datasets (`data`)
+
+Each `data:` entry names the JSON a component receives. The value of each entry
+resolves one of two ways (the fetch is per-entry, so a figure can mix local and
+remote datasets):
+
+- **Local file** — must end in `.json`. A bare name comes from `figures/data/`
+  (`demo.json → figures/data/demo.json`); a value with a `/` is taken relative to
+  the figures root (`shared/palette.json → figures/shared/palette.json`). A local
+  path may not escape `figures/` (no `..`, absolute paths, or backslashes).
+- **Remote `https://` URL** — need **not** end in `.json` (a JSON endpoint often
+  has no extension); the request sends `Accept: application/json` and the response
+  is validated as JSON. Fetched **at build/dev time**, cached on disk, and
+  rewritten to a local relative path, so the built page stays portable and the
+  browser never calls the remote host. The cache lives at
+  `<root>/.gazette-cache/remote/` — **outside `dist`**, so it survives
+  `rm -rf dist`, a clean CI build, and a different `--out`, and is shared across
+  `dev`, `build`, and `snapshot`. A URL is fetched **at most once**: if its cached
+  copy exists it is reused, so repeated builds don't re-download (delete the cache
+  dir to force a refresh). The cache filename is derived from the URL — scheme and
+  domain dropped, `/` → `_`, plus a short hash to avoid collisions (e.g.
+  `…/main/data/demo.json → main_data_demo_1a2b3c.json`). Only `https` is accepted
+  (a non-https scheme is a build error). Add `.gazette-cache/` to
+  your `.gitignore`.
+
+**One fetch per file, a private copy per figure.** A document often renders
+several figures from the same JSON (and/or the same component). Components are ES
+modules, so the browser already fetches each `.js` once; datasets are loaded
+through a shared `gazette-data.js` helper that **fetches and parses each URL once**
+however many figures use it (a request already in flight is shared too). Each
+figure still receives its **own deep copy** of the parsed data, so a component may
+freely mutate what it is handed without corrupting the shared copy or another
+figure's data.
 
 ### Wide figures (`max-width`)
 
@@ -230,11 +266,14 @@ left for a later pass; for now re-run the `pdf` build whenever the source change
 - **A figure is an island over a static fallback.** Each `:::figure` emits a
   `<figure>` with an empty mount, a fallback `<img>`, a caption, and a neutral
   `<gazette-hydration>` placeholder. The static target replaces the placeholder
-  with an inline ES-module script that imports the component, fetches its data,
-  measures the mount and calls `render(container, data, { mode, width, …opts })`,
-  hides the fallback, and wires resize + `gazette:update`. The component owns its
-  height (typically derived from `width`); an explicit author `width` in `opts`
-  overrides the measured one.
+  with an inline ES-module script that imports the component, loads its data
+  through the shared `gazette-data.js` helper (one fetch + parse per file, a
+  private copy per figure), measures the mount and calls
+  `render(container, data, { mode, width, …opts })`, hides the fallback, and wires
+  resize + `gazette:update`. The component owns its height (typically derived from
+  `width`); an explicit author `width` in `opts` overrides the measured one.
+  Remote `https` datasets are fetched and cached at build time (see
+  [**Datasets**](#datasets-data)), so this runtime fetch is always a local one.
 - **Prose drives figures.** `:trigger[label]{target=fig:slug update=…}` becomes a
   `.gazette-trigger` button; the shipped `runtime/gazette-runtime.js` turns a
   click into a `gazette:update` event on the target figure's mount, which calls
@@ -254,8 +293,9 @@ src/
   parse/                pipeline, frontmatter, directives/, resolve-refs
   render/               document (frontmatter), target-static, target-pdf
                         headless.js (shared Chrome engine), snapshots.js (raster fallbacks)
-  assets/               copy.js (vendoring)
+  assets/               copy.js (vendoring), remote-data.js (fetch + cache https datasets)
 runtime/gazette-runtime.js   trigger → gazette:update delegation (static target)
+runtime/gazette-data.js      shared dataset loader: dedups fetch/parse + clones per figure
 assets/                 tokens.css, gazette.css, print.css, fonts, katex (document chrome, vendored)
 templates/page.html     static HTML shell
 examples/basic/         demo project

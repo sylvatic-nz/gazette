@@ -16,6 +16,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { copyStaticAssets } from "../assets/copy.js";
+import { stageRemoteData } from "../assets/remote-data.js";
 import { withBrowser, serveDir, snapshotElement } from "./headless.js";
 
 // Build the per-island harness HTML. Mirrors the static target's inline
@@ -24,9 +25,12 @@ import { withBrowser, serveDir, snapshotElement } from "./headless.js";
 function harnessHtml(island, width) {
   const optsJson = JSON.stringify(island.opts || {});
   const entries = Object.entries(island.data || {});
+  // Load datasets through the same shared loader the live page uses, so a
+  // component that mutates its input sees an identical (own-copy) value here.
+  const loaderImport = entries.length ? `\nimport { loadJSON } from "/gazette-data.js";` : "";
   const dataBlock = entries.length
     ? `const data = {\n${entries
-        .map(([key, d]) => `  ${JSON.stringify(key)}: await fetch("/${d.path}").then((r) => r.json()),`)
+        .map(([key, d]) => `  ${JSON.stringify(key)}: await loadJSON("/${d.path}"),`)
         .join("\n")}\n};`
     : `const data = {};`;
   return `<!doctype html>
@@ -51,7 +55,7 @@ function harnessHtml(island, width) {
 <div id="snap" class="gazette-mount"></div>
 </div>
 <script type="module">
-import { render } from "/${island.modulePath}";
+import { render } from "/${island.modulePath}";${loaderImport}
 const mount = document.getElementById("snap");
 ${dataBlock}
 render(mount, data, Object.assign({ mode: "inline", width: ${width} }, ${optsJson}));
@@ -84,6 +88,7 @@ export async function generateSnapshots(config, ir, { only } = {}) {
   const written = [];
   try {
     await copyStaticAssets({ outDir: tmp, figuresDir: config.figuresDir, themeDir: config.themeDir });
+    await stageRemoteData(config, { data: { islands } }, tmp);
     for (const island of islands) {
       await fs.promises.writeFile(
         path.join(tmp, `__snap-${island.mountId}.html`),

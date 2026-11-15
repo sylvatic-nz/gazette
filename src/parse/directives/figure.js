@@ -11,7 +11,11 @@
 //   component: trend-line.js      # → figures/trend-line.js
 //   data:                         # → render(container, { key: parsedJson }, opts)
 //     points: demo.json           #   bare name → figures/data/demo.json
-//     colors: palette.json
+//     colors: palette.json        #   a file shared by several figures is fetched
+//                                 #   once; each island gets its own copy, so a
+//                                 #   component may freely mutate what it is handed
+//     remote: https://host/x.json #   an https URL is fetched & cached at build
+//                                 #   time, then served from a local relative path
 //   opts:                         # merged into render opts (after {mode:"inline"})
 //     log: false
 //   ```
@@ -49,6 +53,7 @@
 //   </figure>
 import { visit } from "unist-util-visit";
 import yaml from "js-yaml";
+import { remoteCacheName } from "../../assets/remote-data.js";
 
 // Author-supplied asset references (component, data, image) are resolved under
 // figures/ and emitted into the page as import()/fetch()/src URLs. Reject any
@@ -219,11 +224,27 @@ export function remarkFigures() {
       const dataConfig = config.data && typeof config.data === "object" ? config.data : {};
       const data = {};
       for (const [key, value] of Object.entries(dataConfig)) {
-        if (typeof value !== "string" || !value.endsWith(".json")) {
-          throw new Error(`${where}: data["${key}"] must be a .json filename (got ${JSON.stringify(value)})`);
+        if (typeof value !== "string") {
+          throw new Error(`${where}: data["${key}"] must be a string — a .json file or an https URL (got ${JSON.stringify(value)})`);
         }
-        assertSafeRelPath(where, `data["${key}"]`, value);
-        data[key] = { name: value, path: resolveDataPath(value) };
+        if (/^https:\/\//i.test(value)) {
+          // Remote dataset: fetched and cached at build/dev time, then served
+          // from a derived relative path like a local file. See
+          // src/assets/remote-data.js. `remote` carries the source URL for that
+          // build-time step; `path` is what the browser fetches. A URL need not
+          // end in .json — a JSON endpoint may have no extension; the response is
+          // validated as JSON when it is fetched.
+          data[key] = { name: value, path: `figures/data/${remoteCacheName(value)}`, remote: value };
+        } else if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value) || value.startsWith("//")) {
+          throw new Error(`${where}: data["${key}"] remote dataset must use https (got ${JSON.stringify(value)})`);
+        } else {
+          // Local file: must be a .json under figures/.
+          if (!value.endsWith(".json")) {
+            throw new Error(`${where}: data["${key}"] must be a .json file (got ${JSON.stringify(value)})`);
+          }
+          assertSafeRelPath(where, `data["${key}"]`, value);
+          data[key] = { name: value, path: resolveDataPath(value) };
+        }
       }
 
       const opts = config.opts && typeof config.opts === "object" ? config.opts : {};

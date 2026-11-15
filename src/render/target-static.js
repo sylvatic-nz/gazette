@@ -22,14 +22,19 @@ function jsonForScript(value) {
 // Inline hydration script for one island, injected in place of the figure's
 // <gazette-hydration> placeholder. Paths are relative (./figures/…) so the page
 // is portable. `data` is assembled as { key: parsedJson } from the figure's
-// named datasets. Every author-controlled value embedded here (opts, data keys,
-// data paths) goes through jsonForScript so it cannot break out of the <script>.
+// named datasets, each loaded through the shared ./gazette-data.js loader so a
+// dataset used by several figures is fetched and parsed once (and each island
+// still gets its own copy — see runtime/gazette-data.js). Every author-controlled
+// value embedded here (opts, data keys, data paths) goes through jsonForScript so
+// it cannot break out of the <script>.
 function inlineScript(island, hideFallback) {
   const optsJson = jsonForScript(island.opts || {});
   const entries = Object.entries(island.data || {});
+  // Only import the shared loader when the figure actually has datasets.
+  const loaderImport = entries.length ? `\nimport { loadJSON } from "./gazette-data.js";` : "";
   const dataBlock = entries.length
     ? `const data = {\n${entries
-        .map(([key, d]) => `  ${jsonForScript(key)}: await fetch(${jsonForScript(`./${d.path}`)}).then((r) => r.json()),`)
+        .map(([key, d]) => `  ${jsonForScript(key)}: await loadJSON(${jsonForScript(`./${d.path}`)}),`)
         .join("\n")}\n};`
     : `const data = {};`;
   const hideBlock = hideFallback
@@ -40,7 +45,7 @@ if (fallback) fallback.style.display = "none";`
   // The host measures the mount and passes `width` into opts so the component
   // need not read layout itself (works under a DOM shim for SSR, and matches the
   // width handed to resize). An explicit author `width` in opts still wins.
-  return `<script type="module">import { render } from ${jsonForScript(`./${island.modulePath}`)};
+  return `<script type="module">import { render } from ${jsonForScript(`./${island.modulePath}`)};${loaderImport}
 const mount = document.getElementById("${island.mountId}");
 ${dataBlock}
 const inst = render(mount, data, Object.assign({ mode: "inline", width: mount.clientWidth }, ${optsJson}));

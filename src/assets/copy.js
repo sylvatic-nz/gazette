@@ -16,6 +16,7 @@ async function cp(src, dest) {
 //     fonts/*.woff2          (referenced by tokens.css)
 //     assets/katex/…
 //     gazette-runtime.js
+//     gazette-data.js        (shared dataset loader: dedups + clones figure data)
 //     figures/              (author components + data + fallbacks + lib/, copied verbatim)
 //     .nojekyll
 //
@@ -35,6 +36,7 @@ export async function copyStaticAssets({ outDir, figuresDir, themeDir }) {
   await cp(fontsSrc, path.join(outDir, "fonts"));
   await cp(VENDOR.katexDir, path.join(outDir, "assets", "katex"));
   await cp(VENDOR.runtime, path.join(outDir, "gazette-runtime.js"));
+  await cp(VENDOR.dataLoader, path.join(outDir, "gazette-data.js"));
 
   // Author figures (components, data, fallbacks, and their own lib/) copied as-is.
   if (fs.existsSync(figuresDir)) {
