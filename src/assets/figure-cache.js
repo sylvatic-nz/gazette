@@ -20,10 +20,14 @@ export function fallbackCacheFile(config, slug) {
   return path.join(figuresCacheDir(config), `${slug}.png`);
 }
 
-// Copy each island's cached fallback PNG into <outDir>/figures/<slug>.png. A
-// missing cache file is skipped (the static page then 404s that fallback until
-// `gazette snapshot` is run); callers that require the fallbacks — the pdf
-// target — assert their presence separately. Returns the slugs actually staged.
+// Copy each island's cached fallback PNG into <outDir>/_gazette/fallbacks/<slug>.png.
+// Fallbacks are served from gazette's own `_gazette/` namespace rather than the
+// author's `figures/` tree, so a baked fallback can never overwrite an author
+// file (e.g. a static `image: demo-trend.png` sitting next to an interactive
+// `#fig:demo-trend`). A missing cache file is skipped (the static page then 404s
+// that fallback until `gazette snapshot` is run); callers that require the
+// fallbacks — the pdf target — assert their presence separately. Returns the
+// slugs actually staged.
 export async function stageFigureFallbacks(config, ir, outDir) {
   const islands = ir.data.islands || [];
   const staged = [];
@@ -32,7 +36,7 @@ export async function stageFigureFallbacks(config, ir, outDir) {
     const src = fallbackCacheFile(config, island.slug);
     if (!fs.existsSync(src)) continue;
     if (!destDir) {
-      destDir = path.join(outDir, "figures");
+      destDir = path.join(outDir, "_gazette", "fallbacks");
       await fs.promises.mkdir(destDir, { recursive: true });
     }
     await fs.promises.copyFile(src, path.join(destDir, `${island.slug}.png`));

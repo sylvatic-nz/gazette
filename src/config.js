@@ -40,7 +40,17 @@ export function loadConfig(input, cli = {}) {
   // An explicit --out is resolved against the current working directory (the
   // output often belongs to a host app, not the gazette project); otherwise it
   // defaults to <root>/dist.
-  const outBase = cli.out ? path.resolve(process.cwd(), cli.out) : resolveRoot("dist");
+  const buildBase = cli.out ? path.resolve(process.cwd(), cli.out) : resolveRoot("dist");
+
+  // `gazette dev` serves from a scratch dir under the cache rather than the real
+  // build output, so the live-reload loop (which injects an EventSource script
+  // into index.html) never touches `dist/` — deploying `dist/` after a dev run
+  // must not ship a page that keeps polling /__gazette_reload. The PDF the
+  // Download-PDF link points at still lives at the real build base, so that
+  // lookup uses `pdfOutBase` below, not the dev output.
+  const dev = cli.dev === true;
+  const outBase = dev ? resolveRoot(path.join(".gazette-cache", "dev")) : buildBase;
+  const pdfOutBase = buildBase;
   // --theme points at a directory holding override tokens.css (and optionally a
   // fonts/ dir); without it the tool's vendored theme is used.
   const themeDir = cli.theme ? path.resolve(process.cwd(), cli.theme) : null;
@@ -58,13 +68,17 @@ export function loadConfig(input, cli = {}) {
     dataDir,
     bibPath,
     outBase,
+    // Where the built PDF lives / is looked up. Same as outBase for a normal
+    // build; in dev it stays pointed at the real build base (dist or --out)
+    // while outBase is redirected to the cache scratch dir.
+    pdfOutBase,
     pdfName,
     themeDir,
     target,
     // Set by `gazette dev`: relaxes build-time assertions that don't make sense
     // for a live-reload loop (e.g. a `pdf-download` link whose PDF isn't built
     // yet — the link is allowed to 404 until a `pdf` build runs).
-    dev: cli.dev === true,
+    dev,
     // --no-fallback-hide sets cli.fallbackHide === false (commander negation).
     hideFallback: cli.fallbackHide !== false,
     // Raster fallback snapshots (`gazette snapshot` / `build --snapshot`): the

@@ -27,7 +27,7 @@
 // labels is collected from the mdast by remarkCollectFootnoteDefs (below) so we
 // can also warn about a definition that is never referenced.
 
-import { formatReference } from "../bibtex.js";
+import { formatReference, referenceLink } from "../bibtex.js";
 
 const BRACKET_RE = /\[([^\]\[]+)\]/g;
 const SKIP_TAGS = new Set(["code", "pre", "a", "script", "style"]);
@@ -199,8 +199,10 @@ export function rehypeResolveRefs(options = {}) {
         return out.length ? out : null;
       }
 
-      // Citation group: every token is a bare @key (no colon)
-      if (tokens.every((t) => /^@[^\s:;]+$/.test(t))) {
+      // Citation group: every token is a @key. Colons are allowed (BibDesk's
+      // default key format is `Author:2020ab`); only the `fig:` prefix is
+      // reserved, for cross-references, and excluded here by the lookahead.
+      if (tokens.every((t) => /^@(?!fig:)[^\s;]+$/.test(t))) {
         // The document cites at least one source — recorded whether or not the
         // key resolves, so callers can tell a document that needs a bibliography
         // from one that doesn't (e.g. to gate the "bibliography not found" warning).
@@ -318,7 +320,19 @@ function appendRefsAndNotes(tree, refsOrder, bib, noteItems) {
 
   const items = refsOrder.map(({ kind, id }) => {
     if (kind === "cite") {
-      return el("li", { id: `ref-${id}`, className: ["gazette-reference"] }, [txt(formatReference(bib[id]))]);
+      const entry = bib[id];
+      const children = [txt(formatReference(entry))];
+      // Append a resolvable DOI/URL link after the reference text, when the
+      // entry carries one. The href and label are text/property nodes, so hast
+      // stringify escapes them — a malicious value can't inject markup.
+      const link = referenceLink(entry);
+      if (link) {
+        children.push(txt(" "));
+        children.push(
+          el("a", { className: ["gazette-reference-link"], href: link.href }, [txt(link.label)])
+        );
+      }
+      return el("li", { id: `ref-${id}`, className: ["gazette-reference"] }, children);
     }
     const li = noteItems.get(id);
     const body = li ? noteBody(li) : [txt("")];

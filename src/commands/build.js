@@ -1,5 +1,6 @@
 // `gazette build <input> --target <static|pdf|all>`
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { loadConfig, VENDOR } from "../config.js";
 import { parseBibtex } from "../bibtex.js";
@@ -21,6 +22,38 @@ function validate(data, warnings) {
   }
 }
 
+// Frontmatter shape checks that would otherwise fail silently in the rendered
+// header (e.g. `authors: [Jane Doe]` — a bare string — renders an empty span).
+function validateFrontmatter(fm) {
+  if (!fm || typeof fm !== "object") return;
+
+  if (fm.authors != null) {
+    if (!Array.isArray(fm.authors)) {
+      throw new Error(`frontmatter: authors must be a list of objects`);
+    }
+    fm.authors.forEach((a, i) => {
+      if (!a || typeof a !== "object" || Array.isArray(a) || typeof a.name !== "string") {
+        throw new Error(
+          `frontmatter: authors[${i}] must be an object like {name: "Jane Doe", affiliations: [id]} (got ${JSON.stringify(a)})`
+        );
+      }
+    });
+  }
+
+  if (fm.affiliations != null) {
+    if (!Array.isArray(fm.affiliations)) {
+      throw new Error(`frontmatter: affiliations must be a list of objects`);
+    }
+    fm.affiliations.forEach((a, i) => {
+      if (!a || typeof a !== "object" || Array.isArray(a) || typeof a.id !== "string" || typeof a.name !== "string") {
+        throw new Error(
+          `frontmatter: affiliations[${i}] must be an object like {id: "lab", name: "Some Lab"} (got ${JSON.stringify(a)})`
+        );
+      }
+    });
+  }
+}
+
 // Build the shared IR once, reused by every target.
 export async function buildIR(config, warnings) {
   const markdown = fs.readFileSync(config.entry, "utf8");
@@ -32,14 +65,49 @@ export async function buildIR(config, warnings) {
   if (!bibExists && data.hasCitations) {
     warnings.push(`bibliography not found: ${config.bibPath} (citations will be left literal)`);
   }
+  validateFrontmatter(data.frontmatter);
   validate(data, warnings);
   return { html, data };
 }
 
-// The built PDF lives at <outBase>/<config.pdfName> (written by the `pdf`
+// The built PDF lives at <pdfOutBase>/<config.pdfName> (written by the `pdf`
 // target); its name derives from the Markdown entry file (foo.md -> foo.pdf).
+// pdfOutBase is the real build base even in dev, where outBase is redirected to
+// a scratch dir — so the Download-PDF lookup finds a PDF produced by a real
+// `gazette build --target pdf`.
 function pdfSource(config) {
-  return path.join(config.outBase, config.pdfName);
+  return path.join(config.pdfOutBase, config.pdfName);
+}
+
+// Is `child` the same as, or inside, `parent`?
+function isInside(parent, child) {
+  const rel = path.relative(parent, path.resolve(child));
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
+// Refuse to empty a directory that is clearly not a disposable build output:
+// a filesystem root, the home directory, the project root, or any directory
+// that contains one of the build's own source files. --out is arbitrary, so a
+// mistaken value must not cause `fs.rm` to wipe a source tree.
+function assertSafeToEmpty(dir, config) {
+  const resolved = path.resolve(dir);
+  const root = path.parse(resolved).root;
+  if (resolved === root) {
+    throw new Error(`refusing to empty a filesystem root: ${resolved}`);
+  }
+  if (resolved === path.resolve(os.homedir())) {
+    throw new Error(`refusing to empty the home directory: ${resolved}`);
+  }
+  if (resolved === path.resolve(config.rootDir)) {
+    throw new Error(`refusing to empty the project root: ${resolved}`);
+  }
+  for (const src of [config.entry, config.figuresDir, config.dataDir, config.bibPath]) {
+    if (isInside(resolved, src)) {
+      throw new Error(
+        `refusing to empty ${resolved}: it contains the build source ${path.relative(process.cwd(), src)}`
+      );
+    }
+  }
 }
 
 // When frontmatter sets `pdf-download: true`, the `static` build surfaces a
@@ -66,6 +134,11 @@ function pdfDownloadPlan(config, ir) {
 
 async function buildStatic(config, ir) {
   const outDir = path.join(config.outBase, "static");
+  // Empty the target first, so a renamed or deleted dataset, figure, or fallback
+  // (including private ones) can't linger from a previous build and get
+  // published. Guarded against wiping anything that isn't a disposable output.
+  assertSafeToEmpty(outDir, config);
+  await fs.promises.rm(outDir, { recursive: true, force: true });
   const pdf = pdfDownloadPlan(config, ir);
   // Inline each interactive figure's `stylesheet:` CSS (scoped to its mount).
   const styles = new Map();
@@ -82,7 +155,7 @@ async function buildStatic(config, ir) {
   });
   const template = fs.readFileSync(VENDOR.template, "utf8");
   const title = (ir.data.frontmatter && ir.data.frontmatter.title) || "Untitled";
-  const page = template.replace("{{title}}", escapeTitle(title)).replace("{{article}}", article);
+  const page = fillTemplate(template, escapeTitle(title), article);
 
   await fs.promises.mkdir(outDir, { recursive: true });
   await fs.promises.writeFile(path.join(outDir, "index.html"), page);
@@ -100,6 +173,20 @@ async function buildStatic(config, ir) {
 
 function escapeTitle(s) {
   return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+// Fill the page template's {{title}} / {{article}} placeholders in a single pass
+// with a function replacer, so the inserted text is taken literally. A string
+// replacement would treat `$&`, `$'`, `` $` `` and `$$` in the inserted article
+// or title as special patterns (corrupting bash blocks like `echo $$` and titles
+// like `Cost $& more`); a function replacer never interprets `$`. Because this
+// is one pass over the original template, placeholder text that appears *inside*
+// the title (e.g. a title containing the literal `{{article}}`) is never
+// re-scanned, so the article can't leak into the <title>.
+function fillTemplate(template, title, article) {
+  return template.replace(/\{\{(title|article)\}\}/g, (_m, name) =>
+    name === "title" ? title : article
+  );
 }
 
 export async function buildCommand(input, cli) {

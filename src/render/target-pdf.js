@@ -12,6 +12,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { VENDOR } from "../config.js";
 import { copyStaticAssets } from "../assets/copy.js";
 import { fallbackCacheFile, stageFigureFallbacks } from "../assets/figure-cache.js";
@@ -78,8 +79,9 @@ export async function buildPdf(config, ir) {
     await fs.promises.copyFile(VENDOR.printCss, path.join(tmp, "print.css"));
     await fs.promises.writeFile(path.join(tmp, "index.html"), pdfPage({ title, article }));
 
+    const pageUrl = pathToFileURL(path.join(tmp, "index.html")).href;
     const pdf = await withBrowser((browser) =>
-      browser.newPage().then((page) => printPdf(page, `file://${path.join(tmp, "index.html")}`))
+      browser.newPage().then((page) => printPdf(page, pageUrl))
     );
 
     await fs.promises.mkdir(config.outBase, { recursive: true });

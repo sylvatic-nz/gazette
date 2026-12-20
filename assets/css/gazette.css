@@ -398,6 +398,12 @@ figcaption strong {
   color: var(--ink-muted);
 }
 
+.gazette-reference-link {
+  color: var(--ink-muted);
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
 /* ---------- Acknowledgments ---------- */
 .gazette-acknowledgments {
   font-size: 0.85rem;
@@ -431,7 +437,7 @@ figcaption strong {
 
 /* ---------- Print ---------- */
 @page {
-  size: letter;
+  size: A4;
   margin: 1in;
 }
 

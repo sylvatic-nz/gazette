@@ -49,17 +49,27 @@ export async function serveDir(dir) {
   };
 }
 
-// Screenshot one element (by CSS selector) to a PNG buffer, after waiting for
-// the hydration signal and web fonts to settle. `deviceScaleFactor` controls
-// the raster density (2 → a crisp 2× image).
+// Screenshot one element (by CSS selector) after waiting for the hydration
+// signal and web fonts to settle. `deviceScaleFactor` controls the raster
+// density (2 → a crisp 2× image). Returns { ok: true, png } on success, or
+// { ok: false } if the harness reported the figure failed to render
+// (data-error="1") — the caller then records the collected page messages and
+// carries on, instead of blocking on the 15 s timeout.
 export async function snapshotElement(page, url, selector, { width, deviceScaleFactor = 2 } = {}) {
   await page.setViewport({ width: Math.ceil(width) + 64, height: 1024, deviceScaleFactor });
   // `networkidle0` (no in-flight requests for 500ms) lets async resources a
   // component fetches after render() — e.g. a tiled canvas/WebGL map's tiles —
   // finish arriving before we capture, without a fixed sleep.
   await page.goto(url, { waitUntil: "networkidle0" });
-  // The harness sets data-hydrated="1" once render() has returned.
-  await page.waitForSelector(`${selector}[data-hydrated="1"]`, { timeout: 15000 });
+  // The harness sets data-hydrated="1" once render() has resolved, or
+  // data-error="1" if it threw — wait for either so a failure surfaces at once.
+  await page.waitForSelector(`${selector}[data-hydrated="1"], ${selector}[data-error="1"]`, {
+    timeout: 15000,
+  });
+  const errored = await page
+    .$eval(selector, (el) => el.dataset.error === "1")
+    .catch(() => false);
+  if (errored) return { ok: false };
   await page.evaluate(() => document.fonts && document.fonts.ready);
   // Let the final paint flush: two rAFs guarantee we're past the frame that
   // committed the last canvas/layout draw before screenshotting.
@@ -71,7 +81,8 @@ export async function snapshotElement(page, url, selector, { width, deviceScaleF
   await new Promise((resolve) => setTimeout(resolve, 5000));
   const handle = await page.$(selector);
   if (!handle) throw new Error(`snapshot: element not found: ${selector}`);
-  return handle.screenshot({ type: "png" });
+  const png = await handle.screenshot({ type: "png" });
+  return { ok: true, png };
 }
 
 // Print a loaded page to a PDF buffer.

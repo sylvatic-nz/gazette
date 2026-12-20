@@ -24,7 +24,7 @@ import remarkDirective from "remark-directive";
 import remarkStringify from "remark-stringify";
 import { visit } from "unist-util-visit";
 
-import { escapeFigColons } from "./pipeline.js";
+import { remarkRestoreUnknownDirectives } from "./directives/restore.js";
 
 const DIRECTIVE_TYPES = new Set(["textDirective", "leafDirective", "containerDirective"]);
 
@@ -39,6 +39,15 @@ function makeProcessor() {
     .use(remarkMath)
     .use(remarkDirective)
     .use(remarkStringify);
+}
+
+// Stringifier WITHOUT remark-directive. By the time we serialize, the abstract
+// paragraph holds no directive nodes (triggers are unwrapped to their label,
+// unknown directives restored to text), so the directive toMarkdown extension
+// is not needed — and leaving it out avoids its defensive escaping of every
+// in-prose colon (`S:N501Y` would otherwise stringify as `S\:N501Y`).
+function makeStringifier() {
+  return unified().use(remarkGfm).use(remarkMath).use(remarkStringify);
 }
 
 // Number every `:::figure{#fig:slug}` by document order → Map(slug → number).
@@ -78,8 +87,10 @@ function transformValue(value, figMap, warnings) {
       return `${lead}${labels.join(", ")}`;
     }
 
-    // Citation group: every token is a bare @key (no colon) → dropped.
-    if (tokens.every((t) => /^@[^\s:;]+$/.test(t))) return "";
+    // Citation group: every token is a @key → dropped. Colons are allowed
+    // (BibDesk keys like `Author:2020ab`); only the `fig:` prefix is reserved
+    // for cross-references and excluded by the lookahead.
+    if (tokens.every((t) => /^@(?!fig:)[^\s;]+$/.test(t))) return "";
 
     return whole;
   });
@@ -110,7 +121,7 @@ function stripGazette(node, figMap, warnings) {
 // provided) collects non-fatal issues (e.g. a reference to an unknown figure).
 export function extractAbstract({ markdown, warnings = [] }) {
   const processor = makeProcessor();
-  const tree = processor.parse(escapeFigColons(markdown));
+  const tree = processor.parse(markdown);
 
   const paragraph = tree.children.find((n) => n.type === "paragraph");
   if (!paragraph) {
@@ -118,8 +129,18 @@ export function extractAbstract({ markdown, warnings = [] }) {
   }
 
   const figMap = buildFigureMap(tree);
+
+  // Restore unknown directives (e.g. the gene:mutation notation `S:N501Y`, or a
+  // BibDesk key colon `[@Smith:2020ab]`) to their literal source text before
+  // anything strips directives — otherwise a childless `:N501Y` is unwrapped to
+  // nothing and the text vanishes. Run it on the abstract paragraph only (not
+  // the whole doc) so only the abstract's own directives are touched/warned
+  // about. The plugin slices the original source, so it is handed the markdown
+  // as a minimal vfile (only `file.value` is read).
+  remarkRestoreUnknownDirectives({ warnings })(paragraph, { value: markdown });
+
   stripGazette(paragraph, figMap, warnings);
 
-  const out = processor.stringify({ type: "root", children: [paragraph] });
+  const out = makeStringifier().stringify({ type: "root", children: [paragraph] });
   return out.trimEnd();
 }

@@ -123,6 +123,7 @@ export function remarkFigures() {
   return (tree, file) => {
     const islands = (file.data.islands ||= []);
     const figuresBySlug = (file.data.figuresBySlug ||= new Map());
+    const seenSlugs = new Set();
     let counter = 0;
 
     visit(tree, (n) => n.type === "containerDirective" && n.name === "figure", (node) => {
@@ -132,6 +133,26 @@ export function remarkFigures() {
       const figId = `fig-${slug}`;
       const mountId = `gazette-mount-${counter}`;
       const where = `figure #fig:${slug}`;
+
+      // Validate the slug: it becomes the element id (`fig-<slug>`), the fallback
+      // path (`figures/<slug>.png`) and the cross-reference target, so it must be
+      // a safe, unique token. Reject anything but letters/digits/`-`/`_` (which
+      // also closes the slug path-traversal hole), the reserved name `trigger`
+      // (so `[@fig:trigger]` can never collide with a real trigger directive),
+      // and any slug already used by an earlier figure (which would produce
+      // duplicate ids and a shared fallback path).
+      if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(slug)) {
+        throw new Error(
+          `${where}: slug must be letters, digits, "-" or "_" and start with a letter or digit (got ${JSON.stringify(slug)})`
+        );
+      }
+      if (slug === "trigger") {
+        throw new Error(`${where}: "trigger" is a reserved slug — choose another name`);
+      }
+      if (seenSlugs.has(slug)) {
+        throw new Error(`${where}: duplicate figure slug — every #fig:slug must be unique within the document`);
+      }
+      seenSlugs.add(slug);
 
       // Pull out and parse the `yaml gazette` config block.
       const blockIndex = node.children.findIndex(hasGazetteMeta);
@@ -286,7 +307,7 @@ export function remarkFigures() {
         component,
         modulePath: `figures/${component}`,
         data,
-        fallback: `figures/${slug}.png`,
+        fallback: `_gazette/fallbacks/${slug}.png`,
         opts,
         stylesheet,
         stylesheetPath,
@@ -300,7 +321,7 @@ export function remarkFigures() {
       };
       const img = {
         type: "gazetteFallback",
-        data: { hName: "img", hProperties: { className: ["gazette-static-fallback"], src: `figures/${slug}.png`, alt: "" } },
+        data: { hName: "img", hProperties: { className: ["gazette-static-fallback"], src: `_gazette/fallbacks/${slug}.png`, alt: "" } },
         children: [],
       };
       const hydration = {

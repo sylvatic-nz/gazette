@@ -45,16 +45,35 @@ if (fallback) fallback.style.display = "none";`
   // The host measures the mount and passes `width` into opts so the component
   // need not read layout itself (works under a DOM shim for SSR, and matches the
   // width handed to resize). An explicit author `width` in opts still wins.
+  //
+  // The whole body is wrapped in try/catch so a failed dataset fetch or a
+  // throwing render() reports with figure context (rather than a bare uncaught
+  // module error) and marks the mount with data-error="1". The fallback stays
+  // visible because it is only hidden *after* a successful render.
+  //
+  // The ResizeObserver fires once immediately on observe() and again on every
+  // height change; we track the last width and call resize only when the width
+  // actually changes, so the figure isn't drawn twice on load and a
+  // height-follows-width component can't loop.
   return `<script type="module">import { render } from ${jsonForScript(`./${island.modulePath}`)};${loaderImport}
 const mount = document.getElementById("${island.mountId}");
+try {
 ${dataBlock}
 const inst = render(mount, data, Object.assign({ mode: "inline", width: mount.clientWidth }, ${optsJson}));
 mount.dataset.hydrated = "1";${hideBlock}
 if (inst && inst.resize) {
-  new ResizeObserver(() => inst.resize(mount.clientWidth)).observe(mount);
+  let lastW = mount.clientWidth;
+  new ResizeObserver(() => {
+    const w = mount.clientWidth;
+    if (w !== lastW) { lastW = w; inst.resize(w); }
+  }).observe(mount);
 }
 if (inst && inst.update) {
   mount.addEventListener("gazette:update", (e) => inst.update(e.detail));
+}
+} catch (err) {
+  console.error(\`gazette: figure #fig:${island.slug} failed to render\`, err);
+  mount.dataset.error = "1";
 }</script>`;
 }
 

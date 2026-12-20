@@ -18,10 +18,16 @@ const RELOAD_SNIPPET = `
 </script>`;
 
 export async function devCommand(input, cli) {
-  const config = loadConfig(input, { ...cli, target: "static" });
+  // dev:true redirects outBase to <root>/.gazette-cache/dev so the live-reload
+  // loop (which injects an EventSource script into index.html) never writes to
+  // dist/. The build command below is invoked with the same dev:true flag.
+  const config = loadConfig(input, { ...cli, target: "static", dev: true });
   const outDir = path.join(config.outBase, "static");
   const port = Number(cli.port || 8080);
 
+  // Returns true on a successful build, false on failure. On failure the error
+  // is logged and the previous good output is left in place, so an open page
+  // keeps showing the last build rather than reloading to a broken one.
   async function rebuild() {
     try {
       await buildCommand(input, { ...cli, target: "static", dev: true });
@@ -29,15 +35,22 @@ export async function devCommand(input, cli) {
       const indexPath = path.join(outDir, "index.html");
       let html = fs.readFileSync(indexPath, "utf8");
       if (!html.includes(RELOAD_PATH)) {
-        html = html.replace("</body>", `${RELOAD_SNIPPET}\n</body>`);
+        html = html.replace("</body>", () => `${RELOAD_SNIPPET}\n</body>`);
         fs.writeFileSync(indexPath, html);
       }
+      return true;
     } catch (err) {
       console.error(`gazette dev: build failed — ${err.message}`);
+      return false;
     }
   }
 
-  await rebuild();
+  // Don't start serving if the very first build fails — there is nothing to
+  // serve, and exiting non-zero makes the failure obvious in scripts.
+  if (!(await rebuild())) {
+    process.exitCode = 1;
+    return;
+  }
 
   const clients = new Set();
   const serve = sirv(outDir, { dev: true, etag: true });
@@ -56,6 +69,20 @@ export async function devCommand(input, cli) {
     serve(req, res);
   });
 
+  let watcher = null;
+
+  // A port already in use (or any other listen error) should fail with a helpful
+  // message, not an uncaught stack trace.
+  server.on("error", (err) => {
+    if (err.code === "EADDRINUSE") {
+      console.error(`gazette dev: port ${port} is already in use — pick another with --port <n>`);
+    } else {
+      console.error(`gazette dev: server error — ${err.message}`);
+    }
+    if (watcher) watcher.close();
+    process.exitCode = 1;
+  });
+
   // Bind to loopback only: the dev server has no access control and serves the
   // built site (plus a live-reload SSE endpoint), so it must not be reachable
   // from the LAN. The headless snapshot/pdf server (headless.js) binds 127.0.0.1
@@ -67,14 +94,17 @@ export async function devCommand(input, cli) {
 
   const watchPaths = [config.entry, config.bibPath, config.figuresDir, config.dataDir];
   if (config.themeDir) watchPaths.push(config.themeDir);
-  const watcher = chokidar.watch(watchPaths.filter(Boolean), { ignoreInitial: true });
+  watcher = chokidar.watch(watchPaths.filter(Boolean), { ignoreInitial: true });
   let timer = null;
   watcher.on("all", () => {
     clearTimeout(timer);
     timer = setTimeout(async () => {
       console.log("gazette dev: change detected, rebuilding…");
-      await rebuild();
-      for (const res of clients) res.write("data: reload\n\n");
+      // Only reload open pages when the rebuild succeeded; on failure they keep
+      // showing the last good build.
+      if (await rebuild()) {
+        for (const res of clients) res.write("data: reload\n\n");
+      }
     }, 120);
   });
 }

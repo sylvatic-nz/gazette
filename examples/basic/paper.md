@@ -143,6 +143,23 @@ Layout and styling live in the figure's own stylesheet; the component supplies
 only semantic markup and the per-datum colours.
 :::
 
+## Parser edge cases
+
+This section exercises three parser fixes so a normal build would surface a
+regression. First, a fenced code block is passed through verbatim, including
+shell `$`-sequences that a naive string template fill would corrupt:
+
+```bash
+echo "pid $$"; sed 's/x/$&/' file; printf $'a\tb\n'
+```
+
+Second, gene:mutation notation — a colon followed by a letter — stays intact in
+prose rather than being eaten as a text directive. Spike substitutions such as
+S:N501Y and S:E484K are discussed alongside a plain word:word like Note:see.
+
+Third, a citation whose key uses BibDesk's `Author:2020ab` colon format resolves
+normally: see the antigenic-phenotype model of Neher et al. [@Neher:2016ab].
+
 # Element reference
 
 This appendix exercises the full set of blocks the theme styles. It opens on a

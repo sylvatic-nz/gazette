@@ -15,54 +15,10 @@ import rehypeStringify from "rehype-stringify";
 import { remarkExtractFrontmatter } from "./frontmatter.js";
 import { remarkFigures, remarkMarkdownFigures } from "./directives/figure.js";
 import { remarkTriggers } from "./directives/trigger.js";
+import { remarkRestoreUnknownDirectives } from "./directives/restore.js";
 import { remarkAlerts } from "./alert.js";
 import { rehypeResolveRefs, remarkCollectFootnoteDefs } from "./resolve-refs.js";
-
-// Escape the colon in cross-reference tokens (`@fig:slug`) so remark-directive
-// does not parse `:slug` as a text directive. A backslash-escaped colon is
-// consumed by the character-escape construct before the directive tokenizer sees
-// it, and renders as a literal ":" — which the ref resolver then matches. Code
-// spans and fenced code blocks are skipped so documentation like `[@fig:slug]`
-// is left verbatim.
-export function escapeFigColons(md) {
-  let inFence = false;
-  return md
-    .split("\n")
-    .map((line) => {
-      if (/^(\s*)(`{3,}|~{3,})/.test(line)) {
-        inFence = !inFence;
-        return line;
-      }
-      if (inFence) return line;
-      return replaceOutsideInlineCode(line);
-    })
-    .join("\n");
-}
-
-function replaceOutsideInlineCode(line) {
-  let out = "";
-  let i = 0;
-  while (i < line.length) {
-    if (line[i] === "`") {
-      let tick = 0;
-      while (line[i + tick] === "`") tick++;
-      const fence = line.slice(i, i + tick);
-      const close = line.indexOf(fence, i + tick);
-      if (close >= 0) {
-        out += line.slice(i, close + tick);
-        i = close + tick;
-        continue;
-      }
-      out += line.slice(i);
-      break;
-    }
-    let j = i;
-    while (j < line.length && line[j] !== "`") j++;
-    out += line.slice(i, j).replace(/@fig:/g, "@fig\\:");
-    i = j;
-  }
-  return out;
-}
+import { rehypeAssertUniqueIds } from "./assert-ids.js";
 
 // Parse the document to the shared IR.
 //
@@ -79,6 +35,7 @@ export async function parseDocument({ markdown, bib = {}, warnings = [] }) {
     .use(remarkGfm)
     .use(remarkMath)
     .use(remarkDirective)
+    .use(remarkRestoreUnknownDirectives, { warnings })
     .use(remarkFigures)
     .use(remarkMarkdownFigures)
     .use(remarkTriggers)
@@ -86,10 +43,19 @@ export async function parseDocument({ markdown, bib = {}, warnings = [] }) {
     .use(remarkCollectFootnoteDefs)
     .use(remarkRehype, { allowDangerousHtml: true })
     .use(rehypeSlug)
+    .use(rehypeAssertUniqueIds)
     .use(rehypeKatex)
     .use(rehypeResolveRefs, { bib, warnings })
     .use(rehypeStringify, { allowDangerousHtml: true });
 
-  const file = await processor.process(escapeFigColons(markdown));
+  const file = await processor.process(markdown);
+
+  // Surface every unified message (e.g. KaTeX parse errors, which rehype-katex
+  // reports through file.message rather than throwing) as a build warning.
+  for (const msg of file.messages || []) {
+    const pos = msg.line != null ? `${msg.line}:${msg.column ?? 0} ` : "";
+    warnings.push(`${pos}${msg.reason || msg.message || String(msg)}`);
+  }
+
   return { html: String(file), data: file.data };
 }

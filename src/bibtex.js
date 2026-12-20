@@ -141,6 +141,34 @@ function formatAuthors(field) {
     .join(", ");
 }
 
+// The resolvable link for a reference, or null when it has neither a DOI nor a
+// usable URL. A DOI wins when present: its value is normalized by stripping any
+// `https://doi.org/` (or `dx.doi.org`) or `doi:` prefix, then linked to the
+// canonical `https://doi.org/<doi>`. A plain `url` is used only as a fallback
+// (no DOI) and only when it is http(s), so a reference can't smuggle a
+// `javascript:` or `file:` scheme into the page. Returns { href, label }; the
+// label is the href itself (word-broken by the stylesheet for long DOIs).
+export function referenceLink(entry) {
+  if (!entry || !entry.fields) return null;
+  const f = entry.fields;
+  const rawDoi = (f.doi || "").trim();
+  if (rawDoi) {
+    const doi = rawDoi
+      .replace(/^https?:\/\/(dx\.)?doi\.org\//i, "")
+      .replace(/^doi:\s*/i, "")
+      .trim();
+    if (doi) {
+      const href = `https://doi.org/${doi}`;
+      return { href, label: href };
+    }
+  }
+  const url = (f.url || "").trim();
+  if (url && /^https?:\/\//i.test(url)) {
+    return { href: url, label: url };
+  }
+  return null;
+}
+
 // Numeric reference line: "Authors. Title. Journal. Year;Volume:Pages."
 export function formatReference(entry) {
   if (!entry) return "";

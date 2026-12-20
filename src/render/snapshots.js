@@ -65,9 +65,18 @@ ${styleBlock}
 <script type="module">
 import { render } from "/${island.modulePath}";${loaderImport}
 const mount = document.getElementById("snap");
+try {
 ${dataBlock}
-render(mount, data, Object.assign({ mode: "inline", width: ${width} }, ${optsJson}));
+// await render's return in case it is a promise (an async component); a plain
+// lifecycle object passes through unchanged.
+await render(mount, data, Object.assign({ mode: "inline", width: ${width} }, ${optsJson}));
 mount.dataset.hydrated = "1";
+} catch (err) {
+  // Log a string (not the Error object) so the message text reaches the
+  // snapshot driver's console listener rather than an opaque "JSHandle@error".
+  console.error("render failed: " + (err && (err.stack || err.message) || String(err)));
+  mount.dataset.error = "1";
+}
 </script>
 </body>
 </html>
@@ -96,6 +105,7 @@ export async function generateSnapshots(config, ir, { only } = {}) {
   const cacheDir = figuresCacheDir(config);
   await fs.promises.mkdir(cacheDir, { recursive: true });
   const written = [];
+  const failed = [];
   try {
     await copyStaticAssets({ outDir: tmp, figuresDir: config.figuresDir, dataDir: config.dataDir, themeDir: config.themeDir });
     await stageRemoteData(config, { data: { islands } }, tmp);
@@ -111,12 +121,39 @@ export async function generateSnapshots(config, ir, { only } = {}) {
       await withBrowser(async (browser) => {
         for (const island of islands) {
           const page = await browser.newPage();
+          // Collect everything that hints at a figure failure: uncaught page
+          // errors, console.error messages, failed requests, and HTTP responses
+          // with a 4xx/5xx status (e.g. a dataset 404).
+          const messages = [];
+          page.on("pageerror", (err) => messages.push(`page error: ${err.message}`));
+          page.on("console", (msg) => {
+            if (msg.type() === "error") messages.push(`console: ${msg.text()}`);
+          });
+          const isFavicon = (url) => url.endsWith("/favicon.ico");
+          page.on("requestfailed", (req) => {
+            if (isFavicon(req.url())) return;
+            const err = req.failure();
+            messages.push(`request failed: ${req.url()} (${(err && err.errorText) || "unknown"})`);
+          });
+          page.on("response", (res) => {
+            if (res.status() >= 400 && !isFavicon(res.url())) {
+              messages.push(`HTTP ${res.status()}: ${res.url()}`);
+            }
+          });
           try {
             const url = `${server.origin}/__snap-${island.mountId}.html`;
-            const png = await snapshotElement(page, url, "#snap", { width, deviceScaleFactor: scale });
+            const result = await snapshotElement(page, url, "#snap", { width, deviceScaleFactor: scale });
+            if (!result.ok) {
+              failed.push({ slug: island.slug, messages: messages.slice() });
+              continue;
+            }
             const file = fallbackCacheFile(config, island.slug);
-            await fs.promises.writeFile(file, png);
+            await fs.promises.writeFile(file, result.png);
             written.push({ slug: island.slug, file });
+          } catch (err) {
+            // A timeout or other capture error: record it alongside any collected
+            // messages and move on to the next figure.
+            failed.push({ slug: island.slug, messages: [...messages, err.message] });
           } finally {
             await page.close();
           }
@@ -127,6 +164,18 @@ export async function generateSnapshots(config, ir, { only } = {}) {
     }
   } finally {
     await fs.promises.rm(tmp, { recursive: true, force: true });
+  }
+
+  // One error listing every figure that failed, so the CLI wrapper exits 1 and
+  // `build --snapshot` doesn't carry on to a build with stale/absent fallbacks.
+  if (failed.length) {
+    const detail = failed
+      .map((f) => {
+        const msgs = f.messages.length ? f.messages.map((m) => `\n      ${m}`).join("") : "\n      (no error message captured)";
+        return `  fig:${f.slug}${msgs}`;
+      })
+      .join("\n");
+    throw new Error(`snapshot: ${failed.length} figure(s) failed to render:\n${detail}`);
   }
 
   return { written, skipped: [] };
