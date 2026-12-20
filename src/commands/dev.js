@@ -65,7 +65,7 @@ export async function devCommand(input, cli) {
     console.log("gazette dev: watching for changes (Ctrl+C to stop)");
   });
 
-  const watchPaths = [config.entry, config.bibPath, config.figuresDir];
+  const watchPaths = [config.entry, config.bibPath, config.figuresDir, config.dataDir];
   if (config.themeDir) watchPaths.push(config.themeDir);
   const watcher = chokidar.watch(watchPaths.filter(Boolean), { ignoreInitial: true });
   let timer = null;

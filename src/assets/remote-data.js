@@ -1,7 +1,7 @@
 // Remote figure datasets. A figure's `data:` value may be an https URL instead
 // of a local file; the browser must still fetch a *relative* path (so the built
 // page is portable), so the URL's contents are fetched at build/dev time, cached
-// on disk, and copied into the output's figures/data/ tree under a derived name.
+// on disk, and copied into the output's data/ tree under a derived name.
 //
 // The cache lives OUTSIDE the output directory — at <root>/.gazette-cache/remote/
 // — so it survives `rm -rf dist`, a clean CI build, and a different `--out`, and
@@ -36,7 +36,7 @@ function cacheDirFor(config) {
 }
 
 // The unique remote datasets referenced by the document's islands, each with the
-// local filename the parser assigned (figures/data/<name>) and its cache path.
+// local filename the parser assigned (data/<name>) and its cache path.
 export function remoteDatasets(config, ir) {
   const dir = cacheDirFor(config);
   const seen = new Map();
@@ -86,13 +86,13 @@ async function fetchToText(url) {
 }
 
 // Ensure every remote dataset is cached (fetch once, skip if already present),
-// then copy the cached files into <outDir>/figures/data/ so the page serves them
+// then copy the cached files into <outDir>/data/ so the page serves them
 // from a relative path exactly like a local dataset. Returns the staged items.
 export async function stageRemoteData(config, ir, outDir, { log } = {}) {
   const { dir, items } = remoteDatasets(config, ir);
   if (!items.length) return [];
   await fs.promises.mkdir(dir, { recursive: true });
-  const destDir = path.join(outDir, "figures", "data");
+  const destDir = path.join(outDir, "data");
   await fs.promises.mkdir(destDir, { recursive: true });
   for (const it of items) {
     if (!fs.existsSync(it.cacheFile)) {

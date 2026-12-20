@@ -10,7 +10,7 @@
 //   ```yaml gazette
 //   component: trend-line.js      # → figures/trend-line.js
 //   data:                         # → render(container, { key: parsedJson }, opts)
-//     points: demo.json           #   bare name → figures/data/demo.json
+//     points: demo.json           #   bare name → data/demo.json
 //     colors: palette.json        #   a file shared by several figures is fetched
 //                                 #   once; each island gets its own copy, so a
 //                                 #   component may freely mutate what it is handed
@@ -56,28 +56,29 @@ import yaml from "js-yaml";
 import { remoteCacheName } from "../../assets/remote-data.js";
 
 // Author-supplied asset references (component, data, image) are resolved under
-// figures/ and emitted into the page as import()/fetch()/src URLs. Reject any
-// value that would escape the figures/ tree or name a remote resource: a URL
-// scheme, a protocol-relative `//host`, an absolute path, a `..` segment, or a
-// backslash. Without this a value like `../../secret.json` or
-// `https://evil.example/x.js` would be written verbatim into the output.
+// their source dir (figures/ for components + images, data/ for datasets) and
+// emitted into the page as import()/fetch()/src URLs. Reject any value that
+// would escape that tree or name a remote resource: a URL scheme, a
+// protocol-relative `//host`, an absolute path, a `..` segment, or a backslash.
+// Without this a value like `../../secret.json` or `https://evil.example/x.js`
+// would be written verbatim into the output.
 function assertSafeRelPath(where, label, file) {
   const f = String(file);
   if (/^[a-z][a-z0-9+.-]*:/i.test(f) || f.startsWith("//")) {
-    throw new Error(`${where}: ${label} must be a local path under figures/, not a URL (got ${JSON.stringify(file)})`);
+    throw new Error(`${where}: ${label} must be a local project path, not a URL (got ${JSON.stringify(file)})`);
   }
   if (f.startsWith("/") || f.includes("\\") || /(^|\/)\.\.(\/|$)/.test(f)) {
     throw new Error(
-      `${where}: ${label} must stay within figures/ — no absolute paths, "..", or backslashes (got ${JSON.stringify(file)})`
+      `${where}: ${label} must stay within its source dir — no absolute paths, "..", or backslashes (got ${JSON.stringify(file)})`
     );
   }
 }
 
-// A bare filename resolves under figures/data/; a path with a slash is taken
-// relative to the figures root (e.g. shared/palette.json, lib/foo.json).
+// Datasets resolve under the top-level data/ dir: a bare filename lands directly
+// in data/, a path with a slash keeps its subfolders (e.g. shared/palette.json
+// → data/shared/palette.json).
 function resolveDataPath(file) {
-  if (file.includes("/")) return `figures/${file.replace(/^\.\//, "")}`;
-  return `figures/data/${file}`;
+  return `data/${file.replace(/^\.\//, "")}`;
 }
 
 // Image assets for a static figure resolve relative to the figures root: a bare
@@ -234,7 +235,7 @@ export function remarkFigures() {
           // build-time step; `path` is what the browser fetches. A URL need not
           // end in .json — a JSON endpoint may have no extension; the response is
           // validated as JSON when it is fetched.
-          data[key] = { name: value, path: `figures/data/${remoteCacheName(value)}`, remote: value };
+          data[key] = { name: value, path: `data/${remoteCacheName(value)}`, remote: value };
         } else if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value) || value.startsWith("//")) {
           throw new Error(`${where}: data["${key}"] remote dataset must use https (got ${JSON.stringify(value)})`);
         } else {

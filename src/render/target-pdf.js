@@ -70,7 +70,7 @@ export async function buildPdf(config, ir) {
   // the no-JS page fetches nothing.
   const tmp = await fs.promises.mkdtemp(path.join(os.tmpdir(), "gazette-pdf-"));
   try {
-    await copyStaticAssets({ outDir: tmp, figuresDir: config.figuresDir, themeDir: config.themeDir });
+    await copyStaticAssets({ outDir: tmp, figuresDir: config.figuresDir, dataDir: config.dataDir, themeDir: config.themeDir });
     // Stage the cached fallback PNGs the no-JS <img src="figures/<slug>.png">
     // references (asserted present above). Uses the real `ir` — `noJsData` has
     // islands stripped.

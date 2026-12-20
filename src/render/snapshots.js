@@ -97,7 +97,7 @@ export async function generateSnapshots(config, ir, { only } = {}) {
   await fs.promises.mkdir(cacheDir, { recursive: true });
   const written = [];
   try {
-    await copyStaticAssets({ outDir: tmp, figuresDir: config.figuresDir, themeDir: config.themeDir });
+    await copyStaticAssets({ outDir: tmp, figuresDir: config.figuresDir, dataDir: config.dataDir, themeDir: config.themeDir });
     await stageRemoteData(config, { data: { islands } }, tmp);
     for (const island of islands) {
       await fs.promises.writeFile(

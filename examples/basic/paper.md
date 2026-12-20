@@ -57,8 +57,8 @@ triggers carry a structured `{scale: …}` payload rather than a bare string.
 ```yaml gazette
 component: trend-line.js
 data:
-  points: demo.json      # → figures/data/demo.json
-  colors: palette.json   # → figures/data/palette.json
+  points: demo.json      # → data/demo.json
+  colors: palette.json   # → data/palette.json
 opts:
   log: false             # start on a linear axis
 ```
@@ -136,7 +136,7 @@ layouts with :trigger[compact]{target=fig:swatches update=compact} or
 component: swatches.js
 stylesheet: swatches.css   # → figures/swatches.css, scoped to this mount
 data:
-  colors: palette.json     # → figures/data/palette.json
+  colors: palette.json     # → data/palette.json
 ```
 **A palette rendered as styled swatches.**
 Layout and styling live in the figure's own stylesheet; the component supplies

@@ -86,9 +86,9 @@ async function buildStatic(config, ir) {
 
   await fs.promises.mkdir(outDir, { recursive: true });
   await fs.promises.writeFile(path.join(outDir, "index.html"), page);
-  await copyStaticAssets({ outDir, figuresDir: config.figuresDir, themeDir: config.themeDir });
+  await copyStaticAssets({ outDir, figuresDir: config.figuresDir, dataDir: config.dataDir, themeDir: config.themeDir });
   await stageRemoteData(config, ir, outDir, {
-    log: (it) => console.log(`gazette: fetched remote dataset ${it.url} -> figures/data/${it.name}`),
+    log: (it) => console.log(`gazette: fetched remote dataset ${it.url} -> data/${it.name}`),
   });
   // Copy cached raster fallbacks into the output (figures/<slug>.png). Missing
   // ones are left to 404 — the static page hides the fallback once the island

@@ -33,6 +33,9 @@ export function loadConfig(input, cli = {}) {
   const resolveRoot = (p) => path.resolve(rootDir, p);
 
   const figuresDir = resolveRoot(cli.figures || "figures");
+  // Interactive-figure datasets live in their own top-level dir (sibling of
+  // figures/), copied verbatim into the output as data/.
+  const dataDir = resolveRoot(cli.data || "data");
   const bibPath = resolveRoot(cli.bib || "references.bib");
   // An explicit --out is resolved against the current working directory (the
   // output often belongs to a host app, not the gazette project); otherwise it
@@ -52,6 +55,7 @@ export function loadConfig(input, cli = {}) {
     rootDir,
     entry,
     figuresDir,
+    dataDir,
     bibPath,
     outBase,
     pdfName,

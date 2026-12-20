@@ -17,13 +17,14 @@ async function cp(src, dest) {
 //     assets/katex/…
 //     gazette-runtime.js
 //     gazette-data.js        (shared dataset loader: dedups + clones figure data)
-//     figures/              (author components + data + fallbacks + lib/, copied verbatim)
+//     figures/              (author components + fallbacks + lib/, copied verbatim)
+//     data/                 (author JSON datasets, copied verbatim)
 //     .nojekyll
 //
 // The figure libraries (d3 / plot / shared helpers) are author-owned and live in
 // the project's own figures/lib; they travel with the figures/ copy below.
 // gazette only vendors the document chrome: theme CSS + fonts and the KaTeX runtime.
-export async function copyStaticAssets({ outDir, figuresDir, themeDir }) {
+export async function copyStaticAssets({ outDir, figuresDir, dataDir, themeDir }) {
   await fs.promises.mkdir(outDir, { recursive: true });
 
   const tokensSrc = themeDir ? path.join(themeDir, "tokens.css") : VENDOR.tokensCss;
@@ -38,9 +39,15 @@ export async function copyStaticAssets({ outDir, figuresDir, themeDir }) {
   await cp(VENDOR.runtime, path.join(outDir, "gazette-runtime.js"));
   await cp(VENDOR.dataLoader, path.join(outDir, "gazette-data.js"));
 
-  // Author figures (components, data, fallbacks, and their own lib/) copied as-is.
+  // Author figures (components, fallbacks, and their own lib/) copied as-is.
   if (fs.existsSync(figuresDir)) {
     await cp(figuresDir, path.join(outDir, "figures"));
+  }
+
+  // Author datasets, copied verbatim into data/ (remote datasets are staged
+  // separately into the same dir by stageRemoteData).
+  if (dataDir && fs.existsSync(dataDir)) {
+    await cp(dataDir, path.join(outDir, "data"));
   }
 
   await fs.promises.writeFile(path.join(outDir, ".nojekyll"), "");
