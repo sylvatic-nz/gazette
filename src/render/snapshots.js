@@ -19,13 +19,18 @@ import path from "node:path";
 import { copyStaticAssets } from "../assets/copy.js";
 import { stageRemoteData } from "../assets/remote-data.js";
 import { figuresCacheDir, fallbackCacheFile } from "../assets/figure-cache.js";
+import { readIslandStylesheet } from "../assets/figure-styles.js";
+import { scopedStyle } from "./document.js";
 import { withBrowser, serveDir, snapshotElement } from "./headless.js";
 
 // Build the per-island harness HTML. Mirrors the static target's inline
 // hydration (data assembly, render call, the data-hydrated signal) but renders
 // into a single fixed-width mount we screenshot.
-function harnessHtml(island, width) {
+function harnessHtml(island, width, css) {
   const optsJson = JSON.stringify(island.opts || {});
+  // The figure's `stylesheet:` CSS, scoped to the captured mount (#snap) so the
+  // rasterized fallback matches the live, styled figure.
+  const styleBlock = css ? scopedStyle(css, "#snap") : "";
   const entries = Object.entries(island.data || {});
   // Load datasets through the same shared loader the live page uses, so a
   // component that mutates its input sees an identical (own-copy) value here.
@@ -51,6 +56,7 @@ function harnessHtml(island, width) {
      the live min-height is irrelevant to a screenshot. */
   #snap { width: ${width}px; min-height: 0; }
 </style>
+${styleBlock}
 </head>
 <body>
 <div class="gazette-paper snap-paper">
@@ -96,7 +102,7 @@ export async function generateSnapshots(config, ir, { only } = {}) {
     for (const island of islands) {
       await fs.promises.writeFile(
         path.join(tmp, `__snap-${island.mountId}.html`),
-        harnessHtml(island, width)
+        harnessHtml(island, width, readIslandStylesheet(config, island))
       );
     }
 

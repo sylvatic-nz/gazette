@@ -10,6 +10,7 @@ import { generateSnapshots } from "../render/snapshots.js";
 import { copyStaticAssets } from "../assets/copy.js";
 import { stageRemoteData } from "../assets/remote-data.js";
 import { stageFigureFallbacks } from "../assets/figure-cache.js";
+import { readIslandStylesheet } from "../assets/figure-styles.js";
 
 function validate(data, warnings) {
   const figIds = new Set((data.islands || []).map((i) => i.figId));
@@ -66,11 +67,18 @@ function pdfDownloadPlan(config, ir) {
 async function buildStatic(config, ir) {
   const outDir = path.join(config.outBase, "static");
   const pdf = pdfDownloadPlan(config, ir);
+  // Inline each interactive figure's `stylesheet:` CSS (scoped to its mount).
+  const styles = new Map();
+  for (const island of ir.data.islands || []) {
+    const css = readIslandStylesheet(config, island);
+    if (css) styles.set(island.mountId, css);
+  }
   const article = renderStaticArticle({
     html: ir.html,
     data: ir.data,
     hideFallback: config.hideFallback,
     pdfHref: pdf.link ? config.pdfName : undefined,
+    styles,
   });
   const template = fs.readFileSync(VENDOR.template, "utf8");
   const title = (ir.data.frontmatter && ir.data.frontmatter.title) || "Untitled";
@@ -127,6 +135,11 @@ export async function buildCommand(input, cli) {
   console.log(`gazette: built ${path.basename(config.entry)} — ${nFigs} figure(s), ${nTrig} trigger(s), ${nRefs} reference(s)${noteStr}`);
   for (const [target, outPath] of built) {
     console.log(`  ${target} -> ${path.relative(process.cwd(), outPath)}`);
+  }
+  const staticBuild = built.find(([target]) => target === "static");
+  if (staticBuild) {
+    const staticDir = path.relative(process.cwd(), path.dirname(staticBuild[1]));
+    console.log(`\nServe this via:\n  npx serve ${staticDir}/`);
   }
   if (warnings.length) {
     console.log(`gazette: ${warnings.length} warning(s):`);

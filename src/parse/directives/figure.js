@@ -249,6 +249,28 @@ export function remarkFigures() {
 
       const opts = config.opts && typeof config.opts === "object" ? config.opts : {};
 
+      // Optional author stylesheet: `stylesheet: foo.css` → figures/foo.css. The
+      // static target and the snapshot harness inline its contents into a
+      // `<style>` scoped (via native @scope) to this figure's mount, so its rules
+      // style this figure's content and nothing else — selectors are written
+      // relative to the mount (e.g. `.chip { … }`). Must be a local .css under
+      // figures/ (the same path rules as `component`/`data`/`image`).
+      let stylesheet = null;
+      let stylesheetPath = null;
+      if (config.stylesheet != null && config.stylesheet !== "") {
+        if (typeof config.stylesheet !== "string") {
+          throw new Error(
+            `${where}: \`stylesheet\` must be a string naming a .css file under figures/ (got ${JSON.stringify(config.stylesheet)})`
+          );
+        }
+        if (!config.stylesheet.endsWith(".css")) {
+          throw new Error(`${where}: \`stylesheet\` must be a .css file (got "${config.stylesheet}")`);
+        }
+        assertSafeRelPath(where, "`stylesheet`", config.stylesheet);
+        stylesheet = config.stylesheet;
+        stylesheetPath = resolveFigureAsset(config.stylesheet);
+      }
+
       // `standalone: true` marks this island's mount as a style-isolation boundary
       // (the `.gazette-mount--standalone` class): gazette's reset, bare-element
       // rules and inherited typography are confined to a donut `@scope` that stops
@@ -265,6 +287,8 @@ export function remarkFigures() {
         data,
         fallback: `figures/${slug}.png`,
         opts,
+        stylesheet,
+        stylesheetPath,
       });
 
       const mountClasses = standalone ? ["gazette-mount", "gazette-mount--standalone"] : ["gazette-mount"];

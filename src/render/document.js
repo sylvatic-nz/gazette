@@ -93,4 +93,17 @@ export function renderFrontmatter(fm = {}, { pdfHref } = {}) {
   return parts.join("\n");
 }
 
+// Wrap an interactive figure's author CSS (its `stylesheet:` file) in a native
+// `@scope` block bound to that figure's mount, so the rules apply only to that
+// figure's content. Selectors in the file are written relative to the mount
+// (e.g. `.chip { … }`). The CSS is emitted into a raw-text <style>, so a literal
+// `</style>` would end the element early — reject it rather than ship markup the
+// author's stylesheet could break out of.
+export function scopedStyle(css, scopeSelector) {
+  if (/<\/style/i.test(css)) {
+    throw new Error("figure stylesheet must not contain a literal </style> sequence");
+  }
+  return `<style>\n@scope (${scopeSelector}) {\n${css}\n}\n</style>`;
+}
+
 export { esc };

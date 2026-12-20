@@ -120,6 +120,29 @@ Prints the initial `opts`, then whatever each `:trigger` passes through the
 update channel.
 :::
 
+## A figure with its own stylesheet
+
+An interactive figure can bring its own CSS via the `stylesheet:` key. The
+component ([@fig:swatches]) only builds class-named elements (`.chip`,
+`.chip__dot`, …) and sets the per-swatch colour inline; the grid, card, hover
+lift, and rounded dots all come from `figures/swatches.css`. gazette inlines that
+file into a `@scope` block bound to this figure's mount, so its selectors are
+written relative to the mount and never leak to the rest of the page. Switch
+layouts with :trigger[compact]{target=fig:swatches update=compact} or
+:trigger[comfortable]{target=fig:swatches update=comfortable}.
+
+:::figure{#fig:swatches}
+```yaml gazette
+component: swatches.js
+stylesheet: swatches.css   # → figures/swatches.css, scoped to this mount
+data:
+  colors: palette.json     # → figures/data/palette.json
+```
+**A palette rendered as styled swatches.**
+Layout and styling live in the figure's own stylesheet; the component supplies
+only semantic markup and the per-datum colours.
+:::
+
 # Element reference
 
 This appendix exercises the full set of blocks the theme styles. It opens on a

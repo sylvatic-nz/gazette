@@ -1,7 +1,7 @@
 // The `static` target: a single self-contained index.html with inline ES-module
 // island hydration — structural parity with the studied gh-pages output (plus
 // the one new gazette:update listener line from the extended render contract).
-import { renderFrontmatter } from "./document.js";
+import { renderFrontmatter, scopedStyle } from "./document.js";
 
 // Serialize a value to JSON that is safe to embed inside an inline <script>.
 // JSON.stringify does not escape `/`, so a string containing `</script>` would
@@ -59,12 +59,17 @@ if (inst && inst.update) {
 }
 
 // Build the <article> from the parsed body HTML + frontmatter, injecting one
-// inline hydration script per island.
-export function renderStaticArticle({ html, data, hideFallback = true, pdfHref }) {
+// inline hydration script per island. `styles` (optional) maps an island's
+// mountId to the CSS text of its `stylesheet:` file; present entries are emitted
+// as a `<style>` scoped to that mount, just before the island's script.
+export function renderStaticArticle({ html, data, hideFallback = true, pdfHref, styles }) {
+  const cssByMount = styles || new Map();
   let body = html;
   for (const island of data.islands || []) {
     const re = new RegExp(`<gazette-hydration[^>]*data-mount="${island.mountId}"[^>]*></gazette-hydration>`);
-    body = body.replace(re, () => inlineScript(island, hideFallback));
+    const css = cssByMount.get(island.mountId);
+    const styleTag = css ? scopedStyle(css, `#${island.mountId}`) + "\n" : "";
+    body = body.replace(re, () => styleTag + inlineScript(island, hideFallback));
   }
   // Drop any placeholder that was not matched to an island (defensive).
   body = body.replace(/<gazette-hydration[^>]*><\/gazette-hydration>/g, "");
