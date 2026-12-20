@@ -7,8 +7,12 @@ import sirv from "sirv";
 import chokidar from "chokidar";
 import { loadConfig } from "../config.js";
 import { buildCommand } from "./build.js";
+import { isLoopbackHost } from "../render/headless.js";
 
 const RELOAD_PATH = "/__gazette_reload";
+// A constant with no interpolated values, so it needs no escaping. If this ever
+// embeds an author-controlled value, route it through jsonForScript
+// (src/render/inline-script.js) — every value put into an inline <script> does.
 const RELOAD_SNIPPET = `
 <script>
 (() => {
@@ -55,6 +59,15 @@ export async function devCommand(input, cli) {
   const clients = new Set();
   const serve = sirv(outDir, { dev: true, etag: true });
   const server = http.createServer((req, res) => {
+    // Reject any request whose Host isn't this loopback server, before touching
+    // the SSE endpoint or sirv. Without this a malicious website open in the
+    // browser could rebind its own domain to 127.0.0.1 and read the draft (and
+    // its data/PDF) from the dev server. See isLoopbackHost.
+    if (!isLoopbackHost(req, port)) {
+      res.writeHead(403, { "Content-Type": "text/plain" });
+      res.end("gazette dev: unexpected Host header");
+      return;
+    }
     if (req.url === RELOAD_PATH) {
       res.writeHead(200, {
         "Content-Type": "text/event-stream",

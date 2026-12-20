@@ -7,21 +7,18 @@
 // bound to the mount with native @scope without any selector rewriting.
 import fs from "node:fs";
 import path from "node:path";
+import { resolveInside } from "./paths.js";
 
 // Read one island's author stylesheet from the source figures/ dir. Returns its
 // CSS text, or null when the figure declares no stylesheet. Throws a build-time
-// error (with guidance) if the file is declared but missing, or if its braces
+// error (with guidance) if the file is declared but missing or escapes figures/
+// (resolveInside: catches a symlink pointing outside the tree), or if its braces
 // don't balance (which would break out of the figure's @scope).
 export function readIslandStylesheet(config, island) {
   if (!island.stylesheet) return null;
-  const file = path.join(config.figuresDir, island.stylesheet);
-  if (!fs.existsSync(file)) {
-    throw new Error(
-      `figure #fig:${island.slug}: stylesheet not found at ${path.relative(process.cwd(), file)}`
-    );
-  }
-  const css = fs.readFileSync(file, "utf8");
-  assertBalancedBraces(css, `figure #fig:${island.slug}`, path.relative(process.cwd(), file));
+  const real = resolveInside(config.figuresDir, island.stylesheet, `figure #fig:${island.slug} \`stylesheet\``);
+  const css = fs.readFileSync(real, "utf8");
+  assertBalancedBraces(css, `figure #fig:${island.slug}`, path.relative(process.cwd(), real));
   return css;
 }
 

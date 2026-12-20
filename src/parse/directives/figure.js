@@ -54,38 +54,21 @@
 import { visit } from "unist-util-visit";
 import yaml from "js-yaml";
 import { remoteCacheName } from "../../assets/remote-data.js";
-
-// Author-supplied asset references (component, data, image) are resolved under
-// their source dir (figures/ for components + images, data/ for datasets) and
-// emitted into the page as import()/fetch()/src URLs. Reject any value that
-// would escape that tree or name a remote resource: a URL scheme, a
-// protocol-relative `//host`, an absolute path, a `..` segment, or a backslash.
-// Without this a value like `../../secret.json` or `https://evil.example/x.js`
-// would be written verbatim into the output.
-function assertSafeRelPath(where, label, file) {
-  const f = String(file);
-  if (/^[a-z][a-z0-9+.-]*:/i.test(f) || f.startsWith("//")) {
-    throw new Error(`${where}: ${label} must be a local project path, not a URL (got ${JSON.stringify(file)})`);
-  }
-  if (f.startsWith("/") || f.includes("\\") || /(^|\/)\.\.(\/|$)/.test(f)) {
-    throw new Error(
-      `${where}: ${label} must stay within its source dir — no absolute paths, "..", or backslashes (got ${JSON.stringify(file)})`
-    );
-  }
-}
+import { assertSafeFigurePath, assertUrlInsideTree } from "../../assets/paths.js";
 
 // Datasets resolve under the top-level data/ dir: a bare filename lands directly
 // in data/, a path with a slash keeps its subfolders (e.g. shared/palette.json
-// → data/shared/palette.json).
-function resolveDataPath(file) {
-  return `data/${file.replace(/^\.\//, "")}`;
+// → data/shared/palette.json). `clean` is already a cleaned (leading-./ removed)
+// safe path from assertSafeFigurePath.
+function resolveDataPath(clean) {
+  return `data/${clean}`;
 }
 
 // Image assets for a static figure resolve relative to the figures root: a bare
 // filename lands in figures/ (alongside components), a path with a slash keeps
 // its subfolders (e.g. img/plot.png → figures/img/plot.png).
-function resolveFigureAsset(file) {
-  return `figures/${file.replace(/^\.\//, "")}`;
+function resolveFigureAsset(clean) {
+  return `figures/${clean}`;
 }
 
 // An absolute reference the author owns the full path of — an external URL
@@ -97,14 +80,28 @@ function isAbsoluteUrl(src) {
 }
 
 // Resolve a plain Markdown image's `src` the same way a static figure's `image:`
-// resolves: project-relative sources land under figures/. Absolute URLs and
-// sources already under figures/ are passed through unchanged.
-function resolveImageSrc(src) {
-  if (!src) return src;
-  if (isAbsoluteUrl(src)) return src;
-  const clean = src.replace(/^\.\//, "");
-  if (clean === "figures" || clean.startsWith("figures/")) return clean;
-  return resolveFigureAsset(src);
+// resolves: project-relative sources land under figures/. Absolute URLs
+// (https://…, data:, //host, /root) are passed through unchanged; everything
+// else is a project-relative path and must pass the strict figure-path rule so
+// it can't escape figures/ in the browser. Returns { src, rel } where `rel` is
+// the figures-relative path for project-relative sources (null otherwise).
+function resolveImageSrc(src, where) {
+  if (!src) return { src, rel: null };
+  if (isAbsoluteUrl(src)) return { src, rel: null };
+  const pre = src.replace(/^\.\//, "");
+  if (pre === "figures" || pre.startsWith("figures/")) {
+    // Already written as figures/…: strip the prefix, validate the remainder,
+    // and re-prefix so the browser-facing path is checked uniformly.
+    const inner = pre === "figures" ? "" : pre.slice("figures/".length);
+    const clean = assertSafeFigurePath(where, "image `src`", inner, "figures/");
+    const out = resolveFigureAsset(clean);
+    assertUrlInsideTree(out, "figures/", where);
+    return { src: out, rel: clean };
+  }
+  const clean = assertSafeFigurePath(where, "image `src`", src, "figures/");
+  const out = resolveFigureAsset(clean);
+  assertUrlInsideTree(out, "figures/", where);
+  return { src: out, rel: clean };
 }
 
 const IMAGE_RE = /\.(png|jpe?g|gif|webp|avif|svg)$/i;
@@ -123,6 +120,11 @@ export function remarkFigures() {
   return (tree, file) => {
     const islands = (file.data.islands ||= []);
     const figuresBySlug = (file.data.figuresBySlug ||= new Map());
+    // Referenced local files, collected so the build/snapshot step can confirm on
+    // disk that each one exists and stays inside its tree (see src/assets/paths.js
+    // resolveInside). `figures` holds figures-relative paths (component, image,
+    // stylesheet, Markdown block images); `data` holds data-relative paths.
+    const assets = (file.data.assets ||= { figures: [], data: [] });
     const seenSlugs = new Set();
     let counter = 0;
 
@@ -222,12 +224,15 @@ export function remarkFigures() {
             `${where}: \`image\` must be an image file (png/jpg/jpeg/gif/webp/avif/svg; got "${config.image}")`
           );
         }
-        assertSafeRelPath(where, "`image`", config.image);
+        const cleanImage = assertSafeFigurePath(where, "`image`", config.image, "figures/");
+        const imageSrc = resolveFigureAsset(cleanImage);
+        assertUrlInsideTree(imageSrc, "figures/", `${where} image`);
+        assets.figures.push({ rel: cleanImage, where: `${where} \`image\`` });
         const image = {
           type: "gazetteImage",
           data: {
             hName: "img",
-            hProperties: { className: ["gazette-figure-img"], src: resolveFigureAsset(config.image), alt: "" },
+            hProperties: { className: ["gazette-figure-img"], src: imageSrc, alt: "" },
           },
           children: [],
         };
@@ -240,7 +245,9 @@ export function remarkFigures() {
       if (!component.endsWith(".js")) {
         throw new Error(`${where}: \`component\` must end in .js (got "${component}")`);
       }
-      assertSafeRelPath(where, "`component`", component);
+      const cleanComponent = assertSafeFigurePath(where, "`component`", component, "figures/");
+      assertUrlInsideTree(resolveFigureAsset(cleanComponent), "figures/", `${where} component`);
+      assets.figures.push({ rel: cleanComponent, where: `${where} \`component\`` });
 
       // data: { key: <.json file> } → render receives { key: parsedJson }.
       const dataConfig = config.data && typeof config.data === "object" ? config.data : {};
@@ -256,16 +263,21 @@ export function remarkFigures() {
           // build-time step; `path` is what the browser fetches. A URL need not
           // end in .json — a JSON endpoint may have no extension; the response is
           // validated as JSON when it is fetched.
-          data[key] = { name: value, path: `data/${remoteCacheName(value)}`, remote: value };
+          const remotePath = `data/${remoteCacheName(value)}`;
+          assertUrlInsideTree(remotePath, "data/", `${where} data["${key}"] (remote)`);
+          data[key] = { name: value, path: remotePath, remote: value };
         } else if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value) || value.startsWith("//")) {
           throw new Error(`${where}: data["${key}"] remote dataset must use https (got ${JSON.stringify(value)})`);
         } else {
-          // Local file: must be a .json under figures/.
+          // Local file: must be a .json under data/.
           if (!value.endsWith(".json")) {
             throw new Error(`${where}: data["${key}"] must be a .json file (got ${JSON.stringify(value)})`);
           }
-          assertSafeRelPath(where, `data["${key}"]`, value);
-          data[key] = { name: value, path: resolveDataPath(value) };
+          const cleanData = assertSafeFigurePath(where, `data["${key}"]`, value, "data/");
+          const dataPath = resolveDataPath(cleanData);
+          assertUrlInsideTree(dataPath, "data/", `${where} data["${key}"]`);
+          assets.data.push({ rel: cleanData, where: `${where} data["${key}"]` });
+          data[key] = { name: cleanData, path: dataPath };
         }
       }
 
@@ -288,9 +300,10 @@ export function remarkFigures() {
         if (!config.stylesheet.endsWith(".css")) {
           throw new Error(`${where}: \`stylesheet\` must be a .css file (got "${config.stylesheet}")`);
         }
-        assertSafeRelPath(where, "`stylesheet`", config.stylesheet);
-        stylesheet = config.stylesheet;
-        stylesheetPath = resolveFigureAsset(config.stylesheet);
+        const cleanStylesheet = assertSafeFigurePath(where, "`stylesheet`", config.stylesheet, "figures/");
+        assets.figures.push({ rel: cleanStylesheet, where: `${where} \`stylesheet\`` });
+        stylesheet = cleanStylesheet;
+        stylesheetPath = resolveFigureAsset(cleanStylesheet);
       }
 
       // `standalone: true` marks this island's mount as a style-isolation boundary
@@ -304,8 +317,8 @@ export function remarkFigures() {
         figId,
         slug,
         mountId,
-        component,
-        modulePath: `figures/${component}`,
+        component: cleanComponent,
+        modulePath: resolveFigureAsset(cleanComponent),
         data,
         fallback: `_gazette/fallbacks/${slug}.png`,
         opts,
@@ -319,9 +332,13 @@ export function remarkFigures() {
         data: { hName: "div", hProperties: { id: mountId, className: mountClasses } },
         children: [],
       };
+      const fallbackSrc = `_gazette/fallbacks/${slug}.png`;
+      // The slug is already strictly validated, but keep the fallback URL under
+      // the same emitted-URL guarantee as everything else (see assertUrlInsideTree).
+      assertUrlInsideTree(fallbackSrc, "_gazette/", `${where} fallback`);
       const img = {
         type: "gazetteFallback",
-        data: { hName: "img", hProperties: { className: ["gazette-static-fallback"], src: `_gazette/fallbacks/${slug}.png`, alt: "" } },
+        data: { hName: "img", hProperties: { className: ["gazette-static-fallback"], src: fallbackSrc, alt: "" } },
         children: [],
       };
       const hydration = {
@@ -381,7 +398,8 @@ function asFigureImage(node) {
 // accessible description. Paragraphs that mix an image with other text, or hold
 // more than one image, are left as ordinary inline content.
 export function remarkMarkdownFigures() {
-  return (tree) => {
+  return (tree, file) => {
+    const assets = (file.data.assets ||= { figures: [], data: [] });
     visit(tree, "paragraph", (node) => {
       const kids = significantChildren(node);
       if (kids.length !== 1) return;
@@ -389,7 +407,9 @@ export function remarkMarkdownFigures() {
       if (!found) return;
 
       const { image, link } = found;
-      image.url = resolveImageSrc(image.url);
+      const { src, rel } = resolveImageSrc(image.url, "Markdown image");
+      image.url = src;
+      if (rel) assets.figures.push({ rel, where: `Markdown image ${JSON.stringify(image.url)}` });
       image.data = image.data || {};
       image.data.hProperties = {
         ...(image.data.hProperties || {}),

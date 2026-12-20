@@ -2,22 +2,8 @@
 // island hydration — structural parity with the studied gh-pages output (plus
 // the one new gazette:update listener line from the extended render contract).
 import { renderFrontmatter, scopedStyle } from "./document.js";
-
-// Serialize a value to JSON that is safe to embed inside an inline <script>.
-// JSON.stringify does not escape `/`, so a string containing `</script>` would
-// otherwise close the script element (the HTML parser ends a <script> at the
-// first literal `</script>` regardless of JS string context) and inject markup.
-// Escaping `<`/`>` (and the U+2028/U+2029 line terminators, which are invalid in
-// JS string literals) keeps the payload inside the script.
-function jsonForScript(value) {
-  const LS = String.fromCharCode(0x2028);
-  const PS = String.fromCharCode(0x2029);
-  return JSON.stringify(value)
-    .replace(/</g, "\\u003c")
-    .replace(/>/g, "\\u003e")
-    .split(LS).join("\\u2028")
-    .split(PS).join("\\u2029");
-}
+import { jsonForScript } from "./inline-script.js";
+import { assertUrlInsideTree } from "../assets/paths.js";
 
 // Inline hydration script for one island, injected in place of the figure's
 // <gazette-hydration> placeholder. Paths are relative (./figures/…) so the page
@@ -30,6 +16,13 @@ function jsonForScript(value) {
 function inlineScript(island, hideFallback) {
   const optsJson = jsonForScript(island.opts || {});
   const entries = Object.entries(island.data || {});
+  // Verify every URL the script will contain resolves inside its tree (see
+  // assertUrlInsideTree). The browser-facing paths are all relative to the page
+  // (./figures/…, ./data/…).
+  assertUrlInsideTree(`./${island.modulePath}`, "figures/", `#fig:${island.slug} component`);
+  for (const [, d] of entries) {
+    assertUrlInsideTree(`./${d.path}`, "data/", `#fig:${island.slug} dataset`);
+  }
   // Only import the shared loader when the figure actually has datasets.
   const loaderImport = entries.length ? `\nimport { loadJSON } from "./gazette-data.js";` : "";
   const dataBlock = entries.length
@@ -56,7 +49,7 @@ if (fallback) fallback.style.display = "none";`
   // actually changes, so the figure isn't drawn twice on load and a
   // height-follows-width component can't loop.
   return `<script type="module">import { render } from ${jsonForScript(`./${island.modulePath}`)};${loaderImport}
-const mount = document.getElementById("${island.mountId}");
+const mount = document.getElementById(${jsonForScript(island.mountId)});
 try {
 ${dataBlock}
 const inst = render(mount, data, Object.assign({ mode: "inline", width: mount.clientWidth }, ${optsJson}));

@@ -10,8 +10,10 @@ import { buildPdf } from "../render/target-pdf.js";
 import { generateSnapshots } from "../render/snapshots.js";
 import { copyStaticAssets } from "../assets/copy.js";
 import { stageRemoteData } from "../assets/remote-data.js";
+import { stageLocalData } from "../assets/stage-data.js";
 import { stageFigureFallbacks } from "../assets/figure-cache.js";
 import { readIslandStylesheet } from "../assets/figure-styles.js";
+import { resolveInside } from "../assets/paths.js";
 
 function validate(data, warnings) {
   const figIds = new Set((data.islands || []).map((i) => i.figId));
@@ -54,6 +56,22 @@ function validateFrontmatter(fm) {
   }
 }
 
+// Confirm every referenced local asset (component, image, stylesheet, dataset)
+// exists on disk and resolves inside its tree (figures/ or data/). The parse-time
+// allowlist already rejects a path that *string*-escapes its tree; this catches a
+// typo (a clear build error instead of a browser 404) and a symlink inside the
+// tree pointing outside it. Realpath resolution is what makes the symlink case
+// visible — see src/assets/paths.js resolveInside.
+function assertReferencedAssetsExist(config, data) {
+  const assets = data.assets || { figures: [], data: [] };
+  for (const { rel, where } of assets.figures || []) {
+    resolveInside(config.figuresDir, rel, where);
+  }
+  for (const { rel, where } of assets.data || []) {
+    resolveInside(config.dataDir, rel, where);
+  }
+}
+
 // Build the shared IR once, reused by every target.
 export async function buildIR(config, warnings) {
   const markdown = fs.readFileSync(config.entry, "utf8");
@@ -67,6 +85,7 @@ export async function buildIR(config, warnings) {
   }
   validateFrontmatter(data.frontmatter);
   validate(data, warnings);
+  assertReferencedAssetsExist(config, data);
   return { html, data };
 }
 
@@ -159,7 +178,12 @@ async function buildStatic(config, ir) {
 
   await fs.promises.mkdir(outDir, { recursive: true });
   await fs.promises.writeFile(path.join(outDir, "index.html"), page);
-  await copyStaticAssets({ outDir, figuresDir: config.figuresDir, dataDir: config.dataDir, themeDir: config.themeDir });
+  await copyStaticAssets({ outDir, figuresDir: config.figuresDir, themeDir: config.themeDir });
+  // Publish only the local datasets some figure references (not the whole data/
+  // tree); remote datasets are fetched + staged into the same dir separately.
+  await stageLocalData(config, ir.data.islands, outDir, {
+    log: (n) => console.log(`gazette: ${n} file(s) in data/ not referenced by any figure — not copied`),
+  });
   await stageRemoteData(config, ir, outDir, {
     log: (it) => console.log(`gazette: fetched remote dataset ${it.url} -> data/${it.name}`),
   });

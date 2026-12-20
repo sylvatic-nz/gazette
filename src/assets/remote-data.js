@@ -27,8 +27,13 @@ export function remoteCacheName(url) {
   let base = u.pathname.replace(/^\/+/, "");
   base = base.replace(/\.json$/i, "");
   base = base.replace(/\//g, "_").replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^_+|_+$/g, "");
+  // Never let the local name start with a dot: a leading-dot file is hidden by
+  // `sirv` (so the page couldn't fetch it) and is a dotfile in the output. This
+  // also rules out `.`/`..` as the whole name. The `_<hash>.json` suffix below
+  // already guarantees a non-empty, single-segment, .json name.
+  base = base.replace(/^\.+/, "");
   const hash = crypto.createHash("sha256").update(url).digest("hex").slice(0, 6);
-  return `${base || "data"}_${hash}.json`;
+  return `${base ? `${base}_` : "r_"}${hash}.json`;
 }
 
 function cacheDirFor(config) {

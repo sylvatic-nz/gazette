@@ -18,16 +18,21 @@ import os from "node:os";
 import path from "node:path";
 import { copyStaticAssets } from "../assets/copy.js";
 import { stageRemoteData } from "../assets/remote-data.js";
+import { stageLocalData } from "../assets/stage-data.js";
 import { figuresCacheDir, fallbackCacheFile } from "../assets/figure-cache.js";
 import { readIslandStylesheet } from "../assets/figure-styles.js";
 import { scopedStyle } from "./document.js";
-import { withBrowser, serveDir, snapshotElement } from "./headless.js";
+import { jsonForScript } from "./inline-script.js";
+import { withBrowser, serveDir, snapshotElement, restrictRequests } from "./headless.js";
 
 // Build the per-island harness HTML. Mirrors the static target's inline
 // hydration (data assembly, render call, the data-hydrated signal) but renders
 // into a single fixed-width mount we screenshot.
 function harnessHtml(island, width, css) {
-  const optsJson = JSON.stringify(island.opts || {});
+  // Every author-controlled value interpolated into the harness <script> goes
+  // through jsonForScript (the same rule the static target uses) so a value
+  // containing `</script>` or a quote can't break out of the script element.
+  const optsJson = jsonForScript(island.opts || {});
   // The figure's `stylesheet:` CSS, scoped to the captured mount (#snap) so the
   // rasterized fallback matches the live, styled figure.
   const styleBlock = css ? scopedStyle(css, "#snap") : "";
@@ -37,7 +42,7 @@ function harnessHtml(island, width, css) {
   const loaderImport = entries.length ? `\nimport { loadJSON } from "/gazette-data.js";` : "";
   const dataBlock = entries.length
     ? `const data = {\n${entries
-        .map(([key, d]) => `  ${JSON.stringify(key)}: await loadJSON("/${d.path}"),`)
+        .map(([key, d]) => `  ${jsonForScript(key)}: await loadJSON(${jsonForScript(`/${d.path}`)}),`)
         .join("\n")}\n};`
     : `const data = {};`;
   return `<!doctype html>
@@ -63,13 +68,13 @@ ${styleBlock}
 <div id="snap" class="gazette-mount"></div>
 </div>
 <script type="module">
-import { render } from "/${island.modulePath}";${loaderImport}
+import { render } from ${jsonForScript(`/${island.modulePath}`)};${loaderImport}
 const mount = document.getElementById("snap");
 try {
 ${dataBlock}
 // await render's return in case it is a promise (an async component); a plain
 // lifecycle object passes through unchanged.
-await render(mount, data, Object.assign({ mode: "inline", width: ${width} }, ${optsJson}));
+await render(mount, data, Object.assign({ mode: "inline", width: ${jsonForScript(width)} }, ${optsJson}));
 mount.dataset.hydrated = "1";
 } catch (err) {
   // Log a string (not the Error object) so the message text reaches the
@@ -107,7 +112,10 @@ export async function generateSnapshots(config, ir, { only } = {}) {
   const written = [];
   const failed = [];
   try {
-    await copyStaticAssets({ outDir: tmp, figuresDir: config.figuresDir, dataDir: config.dataDir, themeDir: config.themeDir });
+    await copyStaticAssets({ outDir: tmp, figuresDir: config.figuresDir, themeDir: config.themeDir });
+    // Stage only the datasets the islands being snapshotted reference (respects
+    // --only), matching what the live page fetches.
+    await stageLocalData(config, islands, tmp);
     await stageRemoteData(config, { data: { islands } }, tmp);
     for (const island of islands) {
       await fs.promises.writeFile(
@@ -139,6 +147,15 @@ export async function generateSnapshots(config, ir, { only } = {}) {
             if (res.status() >= 400 && !isFavicon(res.url())) {
               messages.push(`HTTP ${res.status()}: ${res.url()}`);
             }
+          });
+          // Components legitimately fetch remote resources (e.g. the auspice map
+          // tiles), so remote http(s) is allowed — but file: and any foreign
+          // loopback origin are still blocked, so a component can't read a local
+          // file or reach a local dev/admin server.
+          await restrictRequests(page, {
+            origin: server.origin,
+            allowRemote: true,
+            onBlock: (url) => messages.push(`blocked request: ${url}`),
           });
           try {
             const url = `${server.origin}/__snap-${island.mountId}.html`;

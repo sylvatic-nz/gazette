@@ -45,7 +45,9 @@ before building).
 
 The `pdf` target and `gazette snapshot` need headless Chrome. `puppeteer` is an
 optional dependency (installed by default, but safe to skip on machines that
-only build `static`).
+only build `static`). Chrome runs with its normal sandbox; set
+`GAZETTE_CHROME_NO_SANDBOX=1` to launch with `--no-sandbox` (needed when running
+as root in Docker or some CI containers) — see [Security](#security).
 
 
 ## Examples
@@ -70,6 +72,42 @@ gazette dev examples/basic/paper.md --port 8080
 node bin/gazette.js build examples/basic/paper.md --target pdf
 open examples/basic/dist/paper.pdf
 ```
+
+
+## Security
+
+**Building a gazette document means running its code.** Interactive-figure
+components are arbitrary JavaScript and run in headless Chrome during `snapshot`
+and `build --snapshot`, and raw HTML written in the Markdown is passed through to
+the page (and runs when the PDF is printed). Only build documents you trust, or
+trust enough to run.
+
+gazette's guardrails aim at a narrower goal: building **someone else's** document
+(a colleague's paper, a pull request in CI) must not read or write files outside
+the project, and must not let a web page reach a running `dev` server. To that
+end:
+
+- **Everything under `figures/` is published** — components, their `lib/`, and
+  any other file in the tree are copied verbatim into the output, because a
+  component may import helpers gazette can't predict. **Do not put private
+  material in `figures/`.** By contrast, only the datasets a figure actually
+  references are copied from `data/`, so unreferenced files there stay unpublished.
+- Figure/data paths (`component`, `image`, `stylesheet`, `data`) and slugs are
+  restricted to a strict character set and can't escape `figures/`/`data/`; a
+  referenced file that is missing, or a symlink pointing outside the tree, is a
+  build error.
+- The `pdf` build serves its page over loopback http (not `file://`) and lets it
+  load **nothing off its own origin**: the printed page runs no components and
+  needs no external resources, so `file://`, remote `http(s)` (images, scripts,
+  anything), and foreign loopback/LAN origins are all blocked (and logged). There
+  is no opt-out — a `<iframe src="file://…">`, a remote `<img>`/`<script>`, or a
+  request to a local service simply never loads into the PDF.
+- The `dev` server and the internal headless server bind to `127.0.0.1` only and
+  reject requests whose `Host` header isn't a loopback name, which blocks
+  DNS-rebinding reads of your draft.
+- Headless Chrome keeps its sandbox on by default. If Chrome fails to start with
+  its sandbox (common as root in a container), set `GAZETTE_CHROME_NO_SANDBOX=1`
+  to launch with `--no-sandbox` — only for documents you trust.
 
 
 ## Markdown syntax & functionality
@@ -144,6 +182,7 @@ The above YAML block is modified to have these properties:
   This must end in `.js`
 * `data`: an object linking dataset names to JSON filenames, each resolved under the top-level `data/` directory (a bare filename lands directly in `data/`; a value containing a slash keeps its subfolders, e.g. `shared/palette.json` → `data/shared/palette.json`).
   `data` files are loaded and parsed, with the resulting `{ key: parsedJson }` object passed as `render`'s second argument.
+  Only datasets referenced by some figure are copied into the built page; other files in `data/` are left unpublished (see [Security](#security)).
   You can also provide a HTTPS URL instead of a filename and `gazette` will fetch this at build time.
   Note: in the output HTML page, data JSONs are always relative files; using a HTTPS URL here just allows gazette to fetch it at built time.
 * `opts` a key-value mapping of options which are passed as `render`'s third arg.

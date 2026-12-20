@@ -12,12 +12,11 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import { VENDOR } from "../config.js";
 import { copyStaticAssets } from "../assets/copy.js";
 import { fallbackCacheFile, stageFigureFallbacks } from "../assets/figure-cache.js";
 import { renderStaticArticle } from "./target-static.js";
-import { withBrowser, printPdf } from "./headless.js";
+import { withBrowser, printPdf, serveDir } from "./headless.js";
 
 function escapeTitle(s) {
   return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -71,7 +70,9 @@ export async function buildPdf(config, ir) {
   // the no-JS page fetches nothing.
   const tmp = await fs.promises.mkdtemp(path.join(os.tmpdir(), "gazette-pdf-"));
   try {
-    await copyStaticAssets({ outDir: tmp, figuresDir: config.figuresDir, dataDir: config.dataDir, themeDir: config.themeDir });
+    // No data/ is staged: the no-JS PDF page runs no components and fetches no
+    // datasets.
+    await copyStaticAssets({ outDir: tmp, figuresDir: config.figuresDir, themeDir: config.themeDir });
     // Stage the cached fallback PNGs the no-JS <img src="figures/<slug>.png">
     // references (asserted present above). Uses the real `ir` — `noJsData` has
     // islands stripped.
@@ -79,10 +80,27 @@ export async function buildPdf(config, ir) {
     await fs.promises.copyFile(VENDOR.printCss, path.join(tmp, "print.css"));
     await fs.promises.writeFile(path.join(tmp, "index.html"), pdfPage({ title, article }));
 
-    const pageUrl = pathToFileURL(path.join(tmp, "index.html")).href;
-    const pdf = await withBrowser((browser) =>
-      browser.newPage().then((page) => printPdf(page, pageUrl))
-    );
+    // Serve the staged page over loopback http (like the snapshot harness) rather
+    // than loading it from a file:// URL. With an ordinary http origin, a `file:`
+    // URL in the page's raw HTML (e.g. <iframe src="file:///etc/passwd">) is
+    // blocked by the browser as it is on any website, so it can't print a local
+    // file into the PDF. restrictRequests below is the second layer: the PDF page
+    // runs no components and needs nothing beyond its own origin, so EVERYTHING
+    // off that origin — remote http(s), file:, and foreign loopback/LAN origins —
+    // is blocked (and logged). There is no opt-out.
+    const pdf = await withBrowser(async (browser) => {
+      const server = await serveDir(tmp);
+      try {
+        const page = await browser.newPage();
+        return await printPdf(page, `${server.origin}/index.html`, {
+          origin: server.origin,
+          allowRemote: false,
+          onBlock: (url) => console.warn(`gazette: pdf: blocked request to ${url}`),
+        });
+      } finally {
+        await server.close();
+      }
+    });
 
     await fs.promises.mkdir(config.outBase, { recursive: true });
     const outPath = path.join(config.outBase, config.pdfName);

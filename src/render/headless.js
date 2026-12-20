@@ -21,12 +21,31 @@ async function loadPuppeteer() {
 }
 
 // Launch a browser, hand it to `fn`, and always close it. Returns fn's result.
+//
+// Chrome runs with its normal sandbox: building someone else's document means
+// running its component code (and, for the PDF, its raw HTML) in this browser, so
+// the sandbox is a real boundary worth keeping. `--no-sandbox` is opt-in via
+// GAZETTE_CHROME_NO_SANDBOX=1, which is needed when running as root in Docker or
+// some CI containers. If launching fails with the sandbox on, we rethrow with
+// guidance rather than silently dropping it.
 export async function withBrowser(fn) {
   const puppeteer = await loadPuppeteer();
-  const browser = await puppeteer.launch({
-    headless: true,
-    args: ["--no-sandbox", "--disable-dev-shm-usage"],
-  });
+  const noSandbox = process.env.GAZETTE_CHROME_NO_SANDBOX === "1";
+  const args = ["--disable-dev-shm-usage"];
+  if (noSandbox) args.push("--no-sandbox");
+  let browser;
+  try {
+    browser = await puppeteer.launch({ headless: true, args });
+  } catch (err) {
+    if (!noSandbox) {
+      throw new Error(
+        "Chrome failed to start with its sandbox (common when running as root in a " +
+          "container). If you trust this document, set GAZETTE_CHROME_NO_SANDBOX=1.\n" +
+          `  (underlying error: ${err.message})`
+      );
+    }
+    throw err;
+  }
   try {
     return await fn(browser);
   } finally {
@@ -34,15 +53,81 @@ export async function withBrowser(fn) {
   }
 }
 
+// A loopback hostname: localhost, the whole 127.0.0.0/8 block, or IPv6 ::1.
+function isLoopbackHostname(hostname) {
+  const h = String(hostname).toLowerCase();
+  if (h === "localhost" || h === "::1") return true;
+  return /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h);
+}
+
+// Decide whether the headless page may issue a request to `url`, given the
+// gazette server's own `origin` (e.g. "http://127.0.0.1:54321") and whether
+// remote http(s) is allowed. Returns true to allow.
+//   - the server's own origin, and data:/blob: URLs: always allowed;
+//   - file: and any non-http(s) scheme: always blocked;
+//   - any OTHER loopback origin (a different port, 127.x, localhost, ::1):
+//     blocked — this is what stops a page reaching a local dev/admin server;
+//   - other http(s) hosts: per `allowRemote`.
+function requestAllowed(url, origin, allowRemote) {
+  let u;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  if (u.protocol === "data:" || u.protocol === "blob:") return true;
+  if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+  if (u.origin === origin) return true;
+  if (isLoopbackHostname(u.hostname)) return false;
+  return !!allowRemote;
+}
+
+// Install request interception on `page` enforcing requestAllowed. `onBlock(url)`
+// (optional) is called for each blocked request, so the caller can warn. Must be
+// called before navigating the page.
+export async function restrictRequests(page, { origin, allowRemote = false, onBlock } = {}) {
+  await page.setRequestInterception(true);
+  page.on("request", (req) => {
+    const url = req.url();
+    if (requestAllowed(url, origin, allowRemote)) {
+      req.continue().catch(() => {});
+    } else {
+      if (onBlock) onBlock(url);
+      req.abort().catch(() => {});
+    }
+  });
+}
+
+// Only serve a request whose Host header names this loopback server exactly:
+// localhost:<port>, 127.0.0.1:<port>, or [::1]:<port>. A mismatch is a sign of
+// DNS rebinding (a foreign domain re-pointed at 127.0.0.1) and gets nothing.
+export function isLoopbackHost(req, port) {
+  const host = String((req.headers && req.headers.host) || "").toLowerCase();
+  return (
+    host === `localhost:${port}` ||
+    host === `127.0.0.1:${port}` ||
+    host === `[::1]:${port}`
+  );
+}
+
 // Serve a directory over http on an ephemeral port for the browser to load.
 // Using a real origin (rather than file://) means same-origin `fetch()` of the
 // figures' JSON datasets and ES-module imports behave exactly as on the live
-// page. Returns { origin, close }.
+// page. Returns { origin, close }. The Host-header check costs nothing on this
+// short-lived random-port server but keeps it consistent with `gazette dev`.
 export async function serveDir(dir) {
   const handler = sirv(dir, { dev: true, etag: false });
-  const server = http.createServer((req, res) => handler(req, res));
+  let port;
+  const server = http.createServer((req, res) => {
+    if (!isLoopbackHost(req, port)) {
+      res.writeHead(403, { "Content-Type": "text/plain" });
+      res.end("gazette: unexpected Host header");
+      return;
+    }
+    handler(req, res);
+  });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address();
+  ({ port } = server.address());
   return {
     origin: `http://127.0.0.1:${port}`,
     close: () => new Promise((resolve) => server.close(resolve)),
@@ -85,8 +170,12 @@ export async function snapshotElement(page, url, selector, { width, deviceScaleF
   return { ok: true, png };
 }
 
-// Print a loaded page to a PDF buffer.
-export async function printPdf(page, url) {
+// Print a loaded page to a PDF buffer. `restrict` ({ origin, allowRemote,
+// onBlock }), when given, is applied before navigation so the printed page is
+// held to the same request rules as any other (blocking file: and foreign
+// loopback origins, which is the second layer behind serving over http).
+export async function printPdf(page, url, restrict) {
+  if (restrict) await restrictRequests(page, restrict);
   await page.goto(url, { waitUntil: "load" });
   await page.evaluate(() => document.fonts && document.fonts.ready);
   return page.pdf({ printBackground: true, preferCSSPageSize: true });
