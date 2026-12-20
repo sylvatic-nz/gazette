@@ -1,0 +1,78 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+gazette is a CLI that compiles a single Markdown source into a self-contained, interactive scientific document. One Markdown entry file (plus a sidecar `references.bib`, a `figures/` tree, and a `data/` tree) builds to either a `static` HTML page with live interactive figures or a printable `pdf`. It is pure ESM (`"type": "module"`), Node >= 20, built on the unified/remark/rehype ecosystem.
+
+## Commands
+
+```bash
+# Build (default target is static). Output lands in <entry-dir>/dist/ unless --out.
+node bin/gazette.js build examples/basic/paper.md --target static   # or: pdf | all
+npm run example                                                      # the build line above
+
+# Live dev server with watch + reload at http://localhost:8080 (loopback only)
+node bin/gazette.js dev examples/basic/paper.md --port 8080
+
+# Regenerate raster fallback PNGs for interactive figures (needs puppeteer)
+node bin/gazette.js snapshot examples/basic/paper.md [--only fig:slug]
+
+# Print the first paragraph (the abstract) as plain Markdown
+node bin/gazette.js abstract examples/basic/paper.md
+```
+
+There is **no test suite, linter, or formatter** configured; `example` is the only npm script. puppeteer is an **optional** dependency, imported lazily — only `pdf` builds and `snapshot` need it (`npm install puppeteer`). Verify changes by building the examples in `examples/basic` and `examples/auspice`.
+
+There is **no project config file**: every option is a CLI flag (see `bin/gazette.js`). Paths default relative to the entry file's directory (the "root"): `figures/`, `data/`, `references.bib`, `dist/`.
+
+## Architecture
+
+The core idea: **parse once into a shared intermediate representation (IR), then render that IR to every target.** Never parse per-target.
+
+- `src/parse/pipeline.js` — `parseDocument()` runs the single unified processor (remark-parse → frontmatter → gfm → math → directive → figures/triggers/alerts → rehype → slug → katex → resolve-refs → stringify). Returns `{ html, data }` where `html` is the `<article>` body **without** the frontmatter header, and `data` carries `{ frontmatter, islands, triggers, refsOrder, figuresBySlug, ... }`. Every target renders from this.
+- `src/commands/build.js` — `buildIR()` builds the IR once; `all` builds `pdf` before `static` so the Download-PDF file exists for the static build to ship. Each command (`build`/`dev`/`snapshot`/`abstract`) is a thin wrapper in `src/commands/`.
+- `src/config.js` — `loadConfig()` normalizes CLI flags + entry path into one config with absolute paths and the vendored-asset locations (`VENDOR`). `config.dev` relaxes build-time assertions for the live-reload loop.
+- `src/render/` — `document.js` builds the `<header>` from `data.frontmatter`; `target-static.js` and `target-pdf.js` wrap body + header into the final page; `headless.js` is the shared puppeteer engine; `snapshots.js` rasterizes figures.
+
+### Figures and the "island" model
+
+A figure is a `:::figure{#fig:slug}` container directive whose body holds a fenced ` ```yaml gazette ` config block plus caption prose (`src/parse/directives/figure.js`). Exactly one of two kinds:
+
+- **Interactive** (`component: foo.js`) → an "island": a `.gazette-mount` div, a static fallback `<img>`, and a `<gazette-hydration>` placeholder. The static target replaces that placeholder with an inline ES-module `<script>` that imports the component and hydrates (`target-static.js`). The pdf target strips islands entirely and shows the baked fallback PNG.
+- **Static** (`image: foo.png`) → a plain `<img>`, no mount/hydration. A bare Markdown image paragraph (`![alt](x.png)`) also becomes a bare `<figure>` via `remarkMarkdownFigures`.
+
+**The render contract** (what every component must export):
+```js
+export function render(container, data, opts) { /* ... */ return lifecycle; }
+```
+- `data` is `{ key: parsedJson }` assembled from the figure's named `data:` datasets.
+- `opts` is `Object.assign({ mode: "inline", width }, yamlOpts)`.
+- The component must be **pure**: no fetching, no own `ResizeObserver` — the host loads data and reports resizes. The same call runs at build time (snapshots/PDF) under real headless Chrome.
+- The returned lifecycle may expose `resize(width)` and `update(arg)`; if absent, that wiring is skipped.
+
+**Triggers drive figures from prose.** `:trigger[label]{target=fig:slug update=…}` (`src/parse/directives/trigger.js`) becomes a `.gazette-trigger` button. `runtime/gazette-runtime.js` (shipped to every page) delegates clicks into a `gazette:update` CustomEvent on the target mount, which calls the island's `update(arg)`. The `update` value is authored as inline flow-YAML parsed with js-yaml `JSON_SCHEMA`, serialized to JSON, and parsed back at click time, so `arg` arrives typed (string/number/object).
+
+### Data loading and caches
+
+- `runtime/gazette-data.js` (shipped to every page) memoizes `loadJSON` by URL so a dataset shared by several figures is fetched/parsed once; each island still gets its **own deep-cloned copy** (JSON round-trip), so a component may safely mutate its input.
+- Local datasets live in the top-level `data/` tree (bare `foo.json` → `data/foo.json`); `src/assets/copy.js` copies that tree verbatim into the output's `data/`. A figure `data:` value may instead be an **https URL**: `src/assets/remote-data.js` fetches it at build/dev time (https-only, even after redirects; validated as JSON), caches it, and stages it into the same `data/` dir under a derived relative name so the built page stays portable.
+- Two on-disk caches live at `<root>/.gazette-cache/` — **outside** `dist/` and `figures/`, so they survive `rm -rf dist`: `.gazette-cache/remote/` (fetched datasets) and `.gazette-cache/figures/<slug>.png` (rasterized fallbacks from `snapshot`). Build/pdf copy fetched datasets into the output's `data/` tree and fallback PNGs into its `figures/` tree.
+
+### Citations, footnotes, cross-references
+
+`src/parse/resolve-refs.js` runs as a hast transform and resolves bracketed tokens in prose: `[@fig:slug]` → "Figure N" link, `[@key]` → citation, `[^label]` → footnote. **Citations and GFM footnotes share one numbering counter** (by first appearance) and merge into a single trailing `<section class="gazette-references">`. `src/parse/pipeline.js`'s `escapeFigColons()` backslash-escapes the colon in `@fig:slug` *before* parsing so remark-directive does not mistake `:slug` for a text directive (code spans/fences are skipped).
+
+## Conventions and gotchas
+
+- **Security of author-supplied paths/URLs is enforced at parse time.** `figure.js`'s `assertSafeRelPath` rejects anything escaping its source dir — `figures/` for components/images/stylesheets, `data/` for datasets (URL scheme, `//host`, absolute path, `..`, backslash). `document.js`'s `safeUrl` allows only http/https/mailto. `target-static.js`'s `jsonForScript` escapes `<`/`>`/U+2028/U+2029 so embedded JSON can't break out of an inline `<script>`. Preserve these when touching those paths.
+- **js-yaml schema differs by context.** Top-level frontmatter uses the default schema (so an unquoted `YYYY-MM-DD` becomes a `Date`, re-serialized via `formatDate`). Figure `gazette` blocks and trigger `update` values use `JSON_SCHEMA` to avoid the YAML "Norway problem" (bare `no`/`on`/dates stay strings).
+- **Errors are thrown with author-facing guidance** (e.g. "run `gazette snapshot` first") and surfaced by `bin/gazette.js` as `gazette: <message>` with exit code 1. The parse pipeline collects non-fatal `warnings` (missing bib, unresolved citation keys, orphan footnotes) reported at the end of a build.
+- **gazette only vendors the document chrome** (theme CSS + fonts + KaTeX + the two runtime files, see `src/assets/copy.js` and `VENDOR`). Figure libraries (d3/Plot/helpers) are **author-owned** and live in the project's `figures/lib/`, traveling with the verbatim `figures/` copy.
+- `--theme <dir>` overrides `tokens.css` (and optionally `fonts/`); without it the vendored theme is used.
+- Dev and headless servers bind `127.0.0.1` only — no access control, so never widen that.
+
+## YAML frontmatter
+
+The README's frontmatter section is an empty stub; the authoritative consumers are `src/render/document.js` and `src/commands/build.js`. Keys: `title` (default "Untitled"), `date`, `authors` (`[{ name, affiliations: [id] }]`), `affiliations` (`[{ id, name, url? }]`), `pdf-download` (boolean, default false — surfaces a Download-PDF link on the static page only; requires a prior `pdf` build unless in `dev`).
