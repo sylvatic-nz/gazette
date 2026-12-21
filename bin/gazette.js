@@ -4,13 +4,16 @@ import { buildCommand } from "../src/commands/build.js";
 import { devCommand } from "../src/commands/dev.js";
 import { snapshotCommand } from "../src/commands/snapshot.js";
 import { abstractCommand } from "../src/commands/abstract.js";
+import { readFileSync } from "node:fs";
+
+const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 
 const program = new Command();
 
 program
   .name("gazette")
   .description("Compile a single Markdown source into a self-contained, interactive scientific document.")
-  .version("0.1.0");
+  .version(version);
 
 program
   .command("build")
