@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  examples:
+    name: Build examples
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      # Ubuntu 24.04 blocks the unprivileged user namespaces Chrome's sandbox
+      # needs. Re-enable them rather than setting GAZETTE_CHROME_NO_SANDBOX, so
+      # CI exercises the same sandboxed launch path users get.
+      - name: Allow Chrome sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      # Installs puppeteer (optional dependency) and its Chrome download.
+      - run: npm ci
+
+      - run: node bin/gazette.js --version
+
+      # basic needs the PDF (pdf-download: true) and fallback PNGs, so build
+      # every target and snapshot first. Exercises headless Chrome end to end.
+      - name: Build examples/basic (snapshot + pdf + static)
+        run: node bin/gazette.js build examples/basic/paper.md --target all --snapshot
+
+      - name: Print abstract of examples/basic
+        run: node bin/gazette.js abstract examples/basic/paper.md
+
+      # Fetches its dataset from nextstrain.org at build time.
+      - name: Build examples/auspice (static)
+        run: node bin/gazette.js build examples/auspice/auspice-example.md --target static
+
+      - name: Check build outputs exist
+        run: |
+          test -s examples/basic/dist/paper.pdf
+          test -s examples/basic/dist/static/index.html
+          test -s examples/auspice/dist/static/index.html
+
+  package:
+    name: Pack and install tarball
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      # Install the packed tarball (what npm users will get) into a scratch
+      # prefix, without the optional puppeteer dependency, and check that the
+      # `files` list ships everything a static build needs.
+      - name: Pack
+        run: |
+          npm pack --dry-run
+          npm pack --pack-destination "$RUNNER_TEMP"
+
+      # A throwaway project rather than `--global`: npm ignores --omit=optional
+      # for global installs.
+      - name: Install tarball (no optional deps)
+        run: |
+          mkdir "$RUNNER_TEMP/proj"
+          cd "$RUNNER_TEMP/proj"
+          npm init -y
+          npm install --omit=optional "$RUNNER_TEMP"/sylvatic-gazette-*.tgz
+          if [ -d node_modules/puppeteer ]; then echo "::error::puppeteer was installed"; exit 1; fi
+
+      - name: Run installed CLI
+        run: |
+          export PATH="$RUNNER_TEMP/proj/node_modules/.bin:$PATH"
+          gazette --version
+          gazette abstract examples/basic/paper.md
+          gazette build examples/auspice/auspice-example.md --target static --out "$RUNNER_TEMP/out"
+          test -s "$RUNNER_TEMP/out/static/index.html"

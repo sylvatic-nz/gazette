@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-gazette is a CLI that compiles a single Markdown source into a self-contained, interactive scientific document. One Markdown entry file (plus a sidecar `references.bib`, a `figures/` tree, and a `data/` tree) builds to either a `static` HTML page with live interactive figures or a printable `pdf`. It is pure ESM (`"type": "module"`), Node >= 20, built on the unified/remark/rehype ecosystem.
+gazette is a CLI that compiles a single Markdown source into a self-contained, interactive scientific document. One Markdown entry file (plus a sidecar `references.bib`, a `figures/` tree, and a `data/` tree) builds to either a `static` HTML page with live interactive figures or a printable `pdf`. It is pure ESM (`"type": "module"`), Node >= 24, built on the unified/remark/rehype ecosystem.
 
 ## Commands
 

@@ -1,0 +1,105 @@
+name: Release to npm
+
+# Run manually (Actions -> Release to npm -> Run workflow) on main.
+#
+# 1. tag:     checks that v<package.json version> is not already a tag, then
+#             tags the current main commit and pushes the tag.
+# 2. publish: publishes that exact commit to npm as @sylvatic/gazette.
+#
+# Bump the version on main first (e.g. `npm version minor --no-git-tag-version`,
+# commit, push), then run this workflow.
+#
+# Auth is npm trusted publishing (OIDC): no NPM_TOKEN secret. On npmjs.com,
+# @sylvatic/gazette -> Settings -> Trusted publishing must name
+#   org/user: sylvatic-nz   repo: gazette   workflow: release.yml   environment: npm
+# Provenance attestations are generated automatically under trusted publishing.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write # push the tag
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      sha: ${{ steps.version.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Read version
+        id: version
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Ensure tag does not exist yet
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
+            echo "::error::Tag $TAG already exists on GitHub. Bump the version in package.json first."
+            exit 1
+          fi
+
+      - name: Create and push tag
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" -m "$TAG"
+          git push origin "refs/tags/$TAG"
+
+  publish:
+    needs: tag
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write # OIDC token for npm trusted publishing
+    steps:
+      # The tagged commit, not main's head (main may have moved since).
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.tag.outputs.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      # Trusted publishing needs npm >= 11.5.1.
+      - name: Update npm
+        run: npm install --global npm@latest
+
+      # Same smoke test as CI, against the exact commit being published.
+      - name: Allow Chrome sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: npm ci
+      - run: node bin/gazette.js build examples/basic/paper.md --target all --snapshot
+
+      # Prerelease versions (e.g. 0.2.0-beta.1) go to the "next" dist-tag so
+      # they never become `latest`.
+      - name: Publish
+        env:
+          VERSION: ${{ needs.tag.outputs.version }}
+        run: |
+          case "$VERSION" in
+            *-*) npm publish --tag next ;;
+            *)   npm publish ;;
+          esac

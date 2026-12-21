@@ -1,7 +1,19 @@
 {
-  "name": "gazette",
+  "name": "@sylvatic/gazette",
   "version": "0.1.0",
   "description": "Compile a single Markdown source into a self-contained, interactive scientific document.",
+  "license": "GPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sylvatic-nz/gazette.git"
+  },
+  "homepage": "https://github.com/sylvatic-nz/gazette#readme",
+  "bugs": {
+    "url": "https://github.com/sylvatic-nz/gazette/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "bin": {
     "gazette": "./bin/gazette.js"
@@ -14,7 +26,7 @@
     "templates"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=24"
   },
   "scripts": {
     "example": "node bin/gazette.js build examples/basic/paper.md --target static"
